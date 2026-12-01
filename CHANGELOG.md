@@ -3,6 +3,15 @@
 Every change to the API, tooling included, newest day first. Claude Code sessions read this as the repo's history, so
 housekeeping is logged too. Doc-only changes and routine dependency bumps aren't: version control holds those.
 
+## 2026-12-01
+
+- Dependency updates: the lockfile now holds one `minimatch`, 11.0.9, which closes the last open Dependabot alert
+  (GHSA-g3hv-75wg-m249, dev only). The earlier bump of the lint tools moved only the hoisted copy:
+  `fork-ts-checker-webpack-plugin` 9 still asks for `^9.0.9`, a line with no patched release, and its one release on
+  minimatch 11 (10.0.0-alpha.1) needs TypeScript 7.1, so `package.json` overrides its `minimatch` to `^11.0.9`. It only
+  calls the named `minimatch()` export, which 11 keeps. Remove the override once a stable release accepts minimatch 11.
+  `@nestjs/cli` 12.0.13 → 12.0.15 replaces its pinned 11.0.5 (GHSA-cf2h-pxjq-68xw, fixed in 11.0.7) with 11.0.9.
+
 ## 2026-11-19
 
 - `POST /items/:id/lookup` and `GET /items?sort=lookedUp` take an optional `world` (`main`, the default, or `hardcore`;
