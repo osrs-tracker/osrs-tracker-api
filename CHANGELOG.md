@@ -3,6 +3,14 @@
 Every change to the API, tooling included, newest day first. Claude Code sessions read this as the repo's history, so
 housekeeping is logged too. Doc-only changes and routine dependency bumps aren't: version control holds those.
 
+## 2026-12-12
+
+- Dependency updates: one top-level `minimatch` override, `^11.0.10`, replaces the one on
+  `fork-ts-checker-webpack-plugin` and also covers `@nestjs/cli` 12.0.15, which pins 11.0.9 (GHSA advisory for
+  11.0.6–11.0.9, fixed in 11.0.10, dev only; Dependabot alert 132). Its security update failed on that pin. Every
+  dependent accepts minimatch 11. Remove the override once `@nestjs/cli` and `fork-ts-checker-webpack-plugin` both ship
+  a patched range.
+
 ## 2026-12-01
 
 - Dependency updates: the lockfile now holds one `minimatch`, 11.0.9, which closes the last open Dependabot alert
