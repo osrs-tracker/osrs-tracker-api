@@ -84,9 +84,7 @@
   },
   "overrides": {
     "multer": "^2.5.0",
-    "fork-ts-checker-webpack-plugin": {
-      "minimatch": "^11.0.9"
-    }
+    "minimatch": "^11.0.10"
   },
   "allowScripts": {
     "unrs-resolver": false
