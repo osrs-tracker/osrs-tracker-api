@@ -9,6 +9,9 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
   new items, the top gainers, the player sitemap and the stored player counts) kept that header, so a browser that asked
   during a MongoDB restart could keep the error for up to a day (`/items?letter=`). `ServerErrorFilter` replaces it with
   `max-age=0, must-revalidate` on every 5xx.
+- The ingester no longer loses good scrape results along with a bad one. A batch stops at the first message that fails,
+  so the up to 9 received after it came back with it each round and reached the dead-letter queue together after 10.
+  After a failure it now receives one message at a time until the queue is empty.
 - News: a post whose title or text looks like a number or boolean (`2007`) stays text instead of being stored and served
   as a number, and a post without a readable date is left out instead of being stored as 1970.
 - `GET /news/image` answers 400 for a repeated `url`, like the other params. The two were joined into one URL, which

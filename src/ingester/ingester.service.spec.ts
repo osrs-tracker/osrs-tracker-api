@@ -96,6 +96,40 @@ describe('IngesterService poll loop', () => {
     expect(started.apply).not.toHaveBeenCalled();
   });
 
+  it("doesn't take the messages received with a failing one to the dead-letter queue", async () => {
+    const MAX_RECEIVES = 10; // The queue's redrive policy
+    const queue = [playerCount('bad', { v: 2 }), ...[...'abcdefghi'].map((id) => playerCount(id))];
+    const receives: Record<string, number> = {};
+    const deadLetters: string[] = [];
+    const deleted: string[] = [];
+    const { service: idle } = start([]);
+    await idle.beforeApplicationShutdown(); // Its cycles are run by hand below, on this queue
+    vi.mocked(SQSClient.prototype.send).mockImplementation(async (command: unknown) => {
+      if (command instanceof DeleteMessageCommand) {
+        const id = command.input.ReceiptHandle!;
+        deleted.push(id);
+        queue.splice(
+          queue.findIndex(({ MessageId }) => MessageId === id),
+          1,
+        );
+      }
+      if (command instanceof ReceiveMessageCommand) {
+        const spent = queue.filter(({ MessageId }) => receives[MessageId] >= MAX_RECEIVES);
+        for (const message of spent) deadLetters.push(queue.splice(queue.indexOf(message), 1)[0].MessageId);
+        const Messages = queue.slice(0, command.input.MaxNumberOfMessages);
+        for (const { MessageId } of Messages) receives[MessageId] = (receives[MessageId] ?? 0) + 1;
+        return { Messages };
+      }
+      return {};
+    });
+
+    for (let i = 0; i < 25; i++) await idle['cycle']();
+
+    expect(deadLetters).toEqual(['bad']);
+    expect(deleted).toEqual([...'abcdefghi']);
+    expect(Math.max(...deleted.map((id) => receives[id]))).toBe(2);
+  });
+
   it('is alive between polls, and not once the loop made no progress for too long', async () => {
     const started = start([]);
     service = started.service;

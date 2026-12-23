@@ -226,8 +226,9 @@ ported; the hiscore and not-found writes, the slot guard and the player count up
   `AppModule`: the API runs 2 replicas, and each would run the jobs.
 - Order: apply a batch one message at a time, in receive order, delete each only after its write, and stop at the first
   failure (`applyInOrder`): never in parallel and never past a failed message, since a later entry stored first makes
-  the guard drop the earlier one for good. A message `parseScrapeResult` rejects (an unknown `v`) is never deleted: it
-  ends in the dead-letter queue.
+  the guard drop the earlier one for good. After a failure the loop receives one message at a time until the queue is
+  empty (`oneByOne`), so a message that keeps failing doesn't take the rest of its batch past the dead-letter limit. A
+  message `parseScrapeResult` rejects (an unknown `v`) is never deleted: it ends in the dead-letter queue.
 - Every hiscore prepend carries the slot guard (`hiscoreEntryUpdate`): it matches nothing when the player has an entry
   for the offset since the start of its scrape slot (`slotStart`), which counts as stale and is still acknowledged.
   Every write must be safe to repeat, since a message that failed halfway comes back whole: the guard covers entries,
