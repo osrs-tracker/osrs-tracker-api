@@ -106,9 +106,11 @@ Kubernetes probes and `/metrics` for Prometheus; it isn't exposed publicly.
 ## Checks
 
 Before committing, run the formatting check, lint, the unused code (knip) and copy-paste (jscpd) checks, type check,
-build, tests (Vitest, `src/**/*.spec.ts`) and, where it's installed, ShellCheck on the shell scripts. The tests use
-fakes for MongoDB and the OSRS servers, so they never touch production data. This runs them all at once and reports
-every failure:
+build, tests (Vitest, `src/**/*.spec.ts`) and, where it's installed, ShellCheck on the shell scripts. The tests never
+touch production data: they use fakes for the OSRS servers, and for MongoDB fakes or, in `*.int.spec.ts`, a throwaway
+server they start themselves. The first run downloads that MongoDB (100 MB, kept in `~/.cache/mongodb-binaries`);
+without a network, `npm test -- --project unit` runs the tests that don't need it. This runs all checks at once and
+reports every failure:
 
 ```bash
 .claude/skills/verify/verify.sh

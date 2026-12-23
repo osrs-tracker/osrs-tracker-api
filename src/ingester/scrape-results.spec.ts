@@ -120,7 +120,7 @@ describe('playerCountUpsert', () => {
   });
 });
 
-/** Checked as built, like the history's: there's no database in the tests. */
+/** Checked as built, like the history's; `scrape-results.service.int.spec.ts` runs it on MongoDB. */
 describe('playerCountDaysPipeline', () => {
   const from = new Date('2026-10-21T00:00:00Z');
   const once = (value: unknown) => ({ $sum: { $cond: [{ $eq: ['$i', 0] }, value, 0] } });

@@ -29,7 +29,8 @@ log with `rg -n` and read that range, rather than rerunning the check.
    (`fork-ts-checker-webpack-plugin`), but with `tsconfig.build.json`, which excludes `**/*spec.ts`, so a type error
    outside the specs shows in both.
 6. `npm run build`
-7. `npm test` (Vitest doesn't type-check)
+7. `npm test` (Vitest doesn't type-check). Its `*.int.spec.ts` files start a throwaway MongoDB; the first run downloads
+   it, so it needs the network
 8. `shellcheck` on `.claude/hooks/*.sh` and `.claude/skills/*/*.sh`, skipped where it isn't installed (CI runs it)
 
 It runs `npm ci` first when there is no `node_modules`: not in the checkout, nor, for a worktree, in the main checkout.
