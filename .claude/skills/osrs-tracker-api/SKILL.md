@@ -361,7 +361,6 @@ fails. `npm test` runs once (CI's `test` job), `npm run test:watch` watches. `vi
     `ScrapeResultsService.ensureIndexes`. `plansOf(run)` returns the scans of the queries `run` sent.
   - Safety: the address comes only from that setup. Never connect a spec to another one, and never read `.env`,
     `MONGODB_URI` or `OSRS_TRACKER_MONGO_URI` in it: those are production.
-- Not covered against a real database: the hiscores clean-up (`clean-hiscores*.ts`).
 - In a worktree, `vitest.config.mjs` only picks up that checkout's `src/`, not other worktrees'. It counts as source in
   CI's `changes` job, like `src/`, so changing it runs build and test.
 
