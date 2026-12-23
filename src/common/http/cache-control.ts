@@ -13,7 +13,7 @@ export const CACHE_CONTROL = {
   NEWS_ARCHIVE: 'public, max-age=300',
   NEWS_IMAGE: 'public, max-age=604800',
   ITEM_SEARCH: 'public, max-age=3600',
-  /** Item browse: the items collection changes at most daily. */
+  /** Item browse: the item list rarely changes, only with a game update. */
   ITEM_BROWSE: 'public, max-age=86400',
   /** The newest items: the hourly items refresh adds them at most once an hour. */
   NEW_ITEMS: 'public, max-age=3600',

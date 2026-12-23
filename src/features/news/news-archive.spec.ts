@@ -25,12 +25,13 @@ describe('news archive cursor', () => {
 });
 
 describe('buildNewsArchiveFilter', () => {
-  it('matches everything without a cursor or category', () => {
-    expect(buildNewsArchiveFilter()).toEqual({});
+  it('matches every post not replaced by another, without a cursor or category', () => {
+    expect(buildNewsArchiveFilter()).toEqual({ replacedBy: { $exists: false } });
   });
 
   it('starts after the cursor, breaking a tie on pubDate by link', () => {
     expect(buildNewsArchiveFilter(cursor, 'Game Updates')).toEqual({
+      replacedBy: { $exists: false },
       category: 'Game Updates',
       $or: [{ pubDate: { $lt: cursor.pubDate } }, { pubDate: cursor.pubDate, link: { $lt: cursor.link } }],
     });

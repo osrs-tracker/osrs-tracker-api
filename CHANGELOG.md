@@ -5,6 +5,33 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
 
 ## 2026-12-23
 
+- A failed read is no longer cached: a 500 on a route that sets its `Cache-Control` up front (item search, browse and
+  new items, the top gainers, the player sitemap and the stored player counts) kept that header, so a browser that asked
+  during a MongoDB restart could keep the error for up to a day (`/items?letter=`). `ServerErrorFilter` replaces it with
+  `max-age=0, must-revalidate` on every 5xx.
+- The ingester no longer loses good scrape results along with a bad one. A batch stops at the first message that fails,
+  so the up to 9 received after it came back with it each round and reached the dead-letter queue together after 10.
+  After a failure it now receives one message at a time until the queue is empty.
+- News: a post whose title or text looks like a number or boolean (`2007`) stays text instead of being stored and served
+  as a number, and a post without a readable date is left out instead of being stored as 1970.
+- News: a post Jagex retitled shows once in `/news/archive`. Its link comes from its title, so each edit was stored as
+  another post ("Christmas 2026 and Native Mobile GE Notifications" had four). A feed refresh now marks the stored posts
+  that a post in the feed replaced with `replacedBy` (same date and image, gone from the feed), and the archive leaves
+  them out. Nothing is deleted, and the three Christmas copies are marked by the first refresh after the deploy, while
+  the post is still in the feed.
+- News: numeric entities in the feed are decoded, so a teaser reads "We’re" instead of "We&#8217;re". The posts still in
+  the feed are corrected by the next refresh.
+- `GET /news/image` answers 400 for a repeated `url`, like the other params. The two were joined into one URL, which
+  also got around the 512-character limit; the request still only went to Jagex's CDN.
+- The limit of 50 requests in flight now counts per client IP, as intended. Without a `sourceCriterion` Traefik counts
+  per host, so all visitors shared the 50 and could get a 429 because of each other.
+
+### Behind the scenes
+
+- The API's and the ingester's pods no longer get a Kubernetes API token, which neither uses, and run with the container
+  runtime's default seccomp profile.
+- Specs for the ingester's poll loop (nothing received while MongoDB is down, nothing deleted before its write or past a
+  failure) and for how it applies hiscores (layout before entry, stale entries, alerts for paused players).
 - CI no longer keeps running for a pull request's older push: a newer push cancels the older run. Every job also has a
   time limit (5 to 30 minutes), where a hung one could run for GitHub's default of 6 hours. Pushes to `main` still all
   finish.

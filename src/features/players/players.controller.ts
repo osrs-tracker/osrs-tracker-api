@@ -27,7 +27,7 @@ import { ParsePlayerListQueryPipe, type PlayerListQuery } from './parse-player-l
 import { PlayersService } from './players.service';
 
 const LIMIT: ParseIntRangeOptions = { min: 1, max: 100, default: 7 };
-// A cap far above a player's entries per offset (clean-hiscores keeps 60 days), and within the 32 bits `$slice` takes
+// A cap far above a player's entries per offset (the clean job keeps 90 days), and within the 32 bits `$slice` takes
 const SKIP: ParseIntRangeOptions = { min: 0, max: 10_000, default: 0 };
 
 @Controller('players')
@@ -50,7 +50,7 @@ export class PlayersController {
    *   still scraped and without a not-found streak; none who gained nothing. Read from stored entries only.
    *   `TOP_GAINERS`.
    *
-   * Each sort's `Cache-Control` is on every response of that sort; a 400 gets `REVALIDATE`.
+   * Each sort's `Cache-Control` is on every response of that sort; a 400 or 500 gets `REVALIDATE`.
    */
   @Get('')
   @Header('Cache-Control', CACHE_CONTROL.REVALIDATE) // Before the pipe runs, so it's also a 400's

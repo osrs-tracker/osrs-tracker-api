@@ -10,6 +10,10 @@ export const XMLParserProvider: FactoryProvider = {
       attributeNamePrefix: '',
       textNodeName: '$text',
       ignoreAttributes: false,
+      // Text stays text: a post titled `2007` would otherwise be a number
+      parseTagValue: false,
+      // Also numeric entities: the feed writes an apostrophe as `&#8217;`
+      htmlEntities: true,
       // The news feed's items, which would otherwise be an object when the feed holds one
       isArray: (_tagName, jPath) => jPath === 'rss.channel.item',
     }),

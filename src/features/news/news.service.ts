@@ -8,10 +8,10 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BulkheadFullError, ResiliencePolicy, ResilienceService } from '@nestjs/resilience';
-import { NewsArchivePage, OsrsNewsItem, StoredNewsItem } from '@osrs-tracker/models';
+import { NewsArchivePage, OsrsNewsItem } from '@osrs-tracker/models';
 import { XMLParser } from 'fast-xml-parser';
 import { LRUCache } from 'lru-cache';
-import { AnyBulkWriteOperation, Collection, Db } from 'mongodb';
+import { Collection, Db } from 'mongodb';
 import sharp from 'sharp';
 import { Agent, errors, fetch } from 'undici';
 import { AGENT, IMAGE_AGENT, MAX_IMAGE_BYTES, USER_AGENT } from '../../common/agent/agent.provider';
@@ -21,6 +21,7 @@ import { MONGODB_DATABASE } from '../../common/mongo/mongo.provider';
 import { XML_PARSER } from '../../common/xml/xml.provider';
 import { Env } from '../../config/env';
 import { buildNewsArchiveFilter, encodeNewsCursor, NEWS_ARCHIVE_SORT, NewsArchiveCursor } from './news-archive';
+import { buildFeedWrites, NewsDocument } from './news-feed';
 import { MAX_IMAGE_PIXELS, NEWS_IMAGES } from './news.config';
 
 @Injectable()
@@ -41,7 +42,7 @@ export class NewsService {
    * The stored posts. The Wiki's older posts were backfilled once, then Jagex's teasers and images; both backfill
    * scripts were removed (`CHANGELOG.md`, 2026-10-13 and 2026-10-14).
    */
-  private readonly news: Collection<StoredNewsItem>;
+  private readonly news: Collection<NewsDocument>;
 
   /**
    * The parsed feed, so `/news` doesn't fetch Jagex on every request (SSR calls the API directly, not via a cache).
@@ -155,18 +156,15 @@ export class NewsService {
   }
 
   /**
-   * Upserts the feed's posts keyed on `link`, so they're kept after they leave the feed (it holds the newest 15). Once
-   * per feed refresh, whoever's request triggered it: the one write a GET can cause. A failure is logged, not thrown,
-   * so `/news` still answers.
+   * Upserts the feed's posts keyed on `link`, so they're kept after they leave the feed (it holds the newest 15), and
+   * hides the ones they replaced (`buildFeedWrites`). Once per feed refresh, whoever's request triggered it: the one
+   * write a GET can cause. A failure is logged, not thrown, so `/news` still answers.
    */
   private async storeNews(items: OsrsNewsItem[]): Promise<void> {
     if (!items.length) return;
 
-    const upserts: AnyBulkWriteOperation<StoredNewsItem>[] = items.map((item) => ({
-      updateOne: { filter: { link: item.link }, update: { $set: item }, upsert: true },
-    }));
     try {
-      await this.news.bulkWrite(upserts, { ordered: false });
+      await this.news.bulkWrite(buildFeedWrites(items), { ordered: false });
     } catch (error) {
       this.logger.warn(`Storing the news feed failed: ${(error as Error).message}`);
     }
@@ -255,7 +253,10 @@ export class NewsService {
     );
   }
 
-  /** Throws when the feed isn't RSS (e.g. an error page), so the caller can fall back to the cached copy. */
+  /**
+   * Throws when the feed isn't RSS (e.g. an error page), so the caller can fall back to the cached copy. Leaves out an
+   * incomplete post and one without a readable date, which would be stored as 1970.
+   */
   private parseOSRSNewsRSS(rss: string): OsrsNewsItem[] {
     const channel = this.xmlParser.parse(rss)?.rss?.channel;
     if (!channel || typeof channel !== 'object') throw new Error('Unexpected news feed: no RSS channel');
@@ -264,7 +265,7 @@ export class NewsService {
     const items: RssItem[] = channel.item ?? [];
 
     return items
-      .filter((val) => val?.title && val.link && val.enclosure?.url)
+      .filter((val) => val?.title && val.link && val.enclosure?.url && !isNaN(Date.parse(val.pubDate)))
       .map((val) => ({
         title: val.title,
         pubDate: new Date(val.pubDate),

@@ -36,6 +36,11 @@ export class IngesterService implements OnApplicationBootstrap, BeforeApplicatio
   private mongoDown = false;
   /** Whether `ensureIndexes` succeeded since startup: it's tried after each successful ping until then. */
   private indexesEnsured = false;
+  /**
+   * Whether to receive one message at a time: from a failure until the queue is empty. A batch stops at a message that
+   * keeps failing, and the ones received after it would reach the dead-letter limit together with it.
+   */
+  private oneByOne = false;
 
   constructor(
     config: ConfigService<IngesterEnv, true>,
@@ -97,7 +102,7 @@ export class IngesterService implements OnApplicationBootstrap, BeforeApplicatio
       const received = await this.sqs.send(
         new ReceiveMessageCommand({
           QueueUrl: this.queueUrl,
-          MaxNumberOfMessages: MAX_MESSAGES,
+          MaxNumberOfMessages: this.oneByOne ? 1 : MAX_MESSAGES,
           WaitTimeSeconds: WAIT_TIME_SECONDS,
           MessageSystemAttributeNames: ['MessageGroupId', 'ApproximateReceiveCount'],
         }),
@@ -110,6 +115,7 @@ export class IngesterService implements OnApplicationBootstrap, BeforeApplicatio
     }
 
     if (!messages.length) {
+      this.oneByOne = false;
       this.logger.log('No scrape results on the queue');
       this.metrics.jobSucceeded('ingest');
       return false;
@@ -121,6 +127,7 @@ export class IngesterService implements OnApplicationBootstrap, BeforeApplicatio
       (message) => this.delete(message),
     );
     if (failed) {
+      this.oneByOne = true;
       const { error, message } = failed;
       this.logger.error(
         `Scrape result not applied, left on the queue with the ${messages.length - done - 1} received after it: ${error}`,

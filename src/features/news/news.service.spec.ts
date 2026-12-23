@@ -159,6 +159,28 @@ describe('NewsService caches', () => {
     });
   });
 
+  describe('parsing the feed', () => {
+    it('keeps text that looks like a number or boolean as text', async () => {
+      answerWith(() => new Response(RSS.replace('Patch notes', '2007').replace('Notes<', 'true<')));
+
+      expect(await service.getRecentNews(4)).toMatchObject([{ title: '2007', description: 'true' }]);
+    });
+
+    it('decodes numeric entities, once', async () => {
+      const text = 'We&#8217;re &amp; &amp;#8217;';
+      answerWith(() => new Response(RSS.replace('Notes<', `${text}<`)));
+
+      expect((await service.getRecentNews(4))[0].description).toBe('We’re & &#8217;');
+    });
+
+    it('leaves out a post without a readable date, which would be stored as 1970', async () => {
+      answerWith(() => new Response(RSS.replace('Thu, 08 Oct 2026 12:00:00 GMT', 'soon')));
+
+      expect(await service.getRecentNews(4)).toEqual([]);
+      expect(fakeNews.bulkWrite).not.toHaveBeenCalled();
+    });
+  });
+
   describe('storing the feed', () => {
     it("upserts the feed's posts keyed on link once per refresh", async () => {
       answerWith(() => new Response(RSS));
@@ -166,7 +188,15 @@ describe('NewsService caches', () => {
 
       expect(fakeNews.bulkWrite).toHaveBeenCalledOnce();
       expect(fakeNews.bulkWrite).toHaveBeenCalledWith(
-        [{ updateOne: { filter: { link: items[0].link }, update: { $set: items[0] }, upsert: true } }],
+        [
+          {
+            updateOne: {
+              filter: { link: items[0].link },
+              update: { $set: items[0], $unset: { replacedBy: '' } },
+              upsert: true,
+            },
+          },
+        ],
         { ordered: false },
       );
     });
@@ -193,10 +223,11 @@ describe('NewsService caches', () => {
       { title: 'A', pubDate: day('2026-10-01'), category: 'Game Updates', link: 'a' },
     ];
 
-    /** The filters `buildNewsArchiveFilter` builds: equality (dates by time), `$lt` and `$or`. */
+    /** The filters `buildNewsArchiveFilter` builds: equality (dates by time), `$lt`, `$or` and no `replacedBy`. */
     function matches(doc: Record<string, unknown>, filter: Record<string, unknown>): boolean {
       return Object.entries(filter).every(([key, condition]) => {
         if (key === '$or') return (condition as Record<string, unknown>[]).some((f) => matches(doc, f));
+        if (key === 'replacedBy') return !(key in doc);
         const value = doc[key] as Date | string;
         if (condition && typeof condition === 'object' && '$lt' in condition) return value < (condition.$lt as Date);
         return value instanceof Date ? value.getTime() === (condition as Date).getTime() : value === condition;
@@ -245,7 +276,7 @@ describe('NewsService caches', () => {
       const first = await service.getNewsArchive(2);
       expect(fakeNews.bulkWrite).toHaveBeenCalledBefore(fakeNews.find);
       expect(fakeNews.find).toHaveBeenCalledWith(
-        {},
+        { replacedBy: { $exists: false } },
         { sort: { pubDate: -1, link: -1 }, limit: 3, projection: { _id: 0 } },
       );
 

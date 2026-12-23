@@ -25,6 +25,8 @@ spec:
         prometheus.io/port: '9090'
         prometheus.io/scrape: 'true'
     spec:
+      # Neither process calls the Kubernetes API
+      automountServiceAccountToken: false
       containers:
         - name: osrs-tracker-api
           image: freekmencke/osrs-tracker-api@sha256:60bc27b1c0ed672ea613c1a9cbbf070cd541bca123ede662f9e668c839bac005
@@ -55,6 +57,8 @@ spec:
             # The image's `node` user, numeric so the kubelet can verify it isn't root
             runAsUser: 1000
             runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
@@ -112,6 +116,7 @@ spec:
     spec:
       # Covers a batch being applied when the pod stops (seconds); the long poll is aborted at once
       terminationGracePeriodSeconds: 60
+      automountServiceAccountToken: false
       containers:
         - name: osrs-tracker-ingester
           # The same digest as osrs-tracker-api's: CD's deploy commit updates both
@@ -136,6 +141,8 @@ spec:
             runAsNonRoot: true
             runAsUser: 1000
             runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
@@ -226,6 +233,10 @@ metadata:
 spec:
   inFlightReq:
     amount: 50
+    # Per client IP (the connection's address): by default Traefik counts per host, so all clients would share the 50
+    sourceCriterion:
+      ipStrategy:
+        depth: 0
 ---
 # Compresses JSON for browsers (bodies of 1024 bytes and up). Only JSON, so /news/image's WebP isn't compressed twice.
 # The web's SSR calls the Service directly and gets plain JSON. Browsers send Accept-Encoding without weights, so

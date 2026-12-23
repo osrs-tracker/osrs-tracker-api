@@ -10,7 +10,7 @@ export class PlayerSitemapController {
   /**
    * The tracked players for the web app's sitemap, `[{ username, lastEntry }]` by username, with `lastEntry` the date of
    * the newest hiscore entry: players still scraped (not paused), without a not-found streak, and with an entry in the
-   * last `SITEMAP_PLAYER_DAYS`. `PLAYER_SITEMAP` on every response.
+   * last `SITEMAP_PLAYER_DAYS`. `PLAYER_SITEMAP`, except on a 500 (`REVALIDATE`).
    */
   @Get('players')
   @Header('Cache-Control', CACHE_CONTROL.PLAYER_SITEMAP)
