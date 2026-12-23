@@ -3,10 +3,10 @@ name: osrs-tracker-api
 description: >-
   Repo-specific rules for the osrs-tracker-api NestJS/MongoDB service: Cache-Control rules for the web app's SSR
   transfer cache, param validation pipes, Mongo pipeline-update pitfalls, the player pause/resume contract, the log
-  contract with Loki, the @nestjs/resilience presets, unit tests (Vitest), production testing, and the GitHub Actions →
-  Flux deploy. Use when adding or changing endpoints, query or route params, Cache-Control headers, logging, outgoing
-  requests or player/item writes, writing or running tests, testing against production data, or building, deploying,
-  committing, pushing, releasing or shipping this repo.
+  contract with Loki, the @nestjs/resilience presets, tests (Vitest, unit and on a throwaway MongoDB), production
+  testing, and the GitHub Actions → Flux deploy. Use when adding or changing endpoints, query or route params,
+  Cache-Control headers, logging, outgoing requests or player/item writes, writing or running tests, testing against
+  production data, or building, deploying, committing, pushing, releasing or shipping this repo.
 ---
 
 # osrs-tracker-api
@@ -317,10 +317,12 @@ that one is on the author and the `conventions-reviewer`.
 ## Tests
 
 Vitest, only for complex or important logic, never for coverage. Break the protected code once to confirm the test
-fails. `npm test` runs once (CI's `test` job), `npm run test:watch` watches.
+fails. `npm test` runs once (CI's `test` job), `npm run test:watch` watches. `vitest.config.mjs` has two projects:
+`unit` (`*.spec.ts`, no database) and `int` (`*.int.spec.ts`, the queries on a real MongoDB).
+`npm test -- --project unit` runs one.
 
-- Specs sit next to the code as `src/**/*.spec.ts` and import from `vitest`. They don't need Nest, Express or Mongo:
-  move a rule into a pure function first (like `player.policy.ts`), then test that. Two exceptions:
+- Specs sit next to the code as `src/**/*.spec.ts` and import from `vitest`. Unit specs don't need Nest, Express or
+  Mongo: move a rule into a pure function first (like `player.policy.ts`), then test that. Two exceptions:
   `src/app.e2e.spec.ts` boots `AppModule` with the Mongo and agent providers overridden by a fake database that records
   every collection call, and `undici`'s `fetch` mocked as a fake Jagex (no network); code behind a `@nestjs/resilience`
   policy is tested in a `Test.createTestingModule` with a real `ResilienceModule` and the production preset, not mocks
@@ -336,14 +338,26 @@ fails. `npm test` runs once (CI's `test` job), `npm run test:watch` watches.
     (`throttled-warning.spec.ts`, `resilience-events.spec.ts`).
   - A local server with `undici`'s real `fetch`, where `undici` itself is the point: the outgoing log lines
     (`logger.spec.ts`) and the image size limit through `IMAGE_AGENT` (`news.service.spec.ts`).
-  - Pipelines are checked as built, not run: the player count history (`player-count-history.spec.ts`). Item search runs
-    in memory (`ItemSearchIndex`), so `item-search.spec.ts` searches a list of names.
+  - Unit specs check a pipeline or update as built; running it is an int spec's job. Item search runs in memory
+    (`ItemSearchIndex`), so `item-search.spec.ts` searches a list of names.
   - `news.service.spec.ts` pages the archive with a fake `find` that applies the filter; world lists come from
     `player-counts/world-list.fixture.ts`.
   - `resilience-events.spec.ts` feeds a `Subject` as `events$` and uses the shared metrics registry, which the listener
     must clear on shutdown; `app.e2e.spec.ts` mocks `logger` to collect the lines (its `CASES`, `POST_ONLY` and fakes:
     Cache-Control above).
-- Not covered: anything against a real database.
+- `*.int.spec.ts` run the services' own queries on a throwaway MongoDB, for what a fake can't show: pipeline updates,
+  concurrent upserts, collation, sort and paging, and which index a hot read uses. A new or changed query with logic of
+  its own gets one.
+  - `src/testing/mongodb.global-setup.ts` starts the server once per run (`mongodb-memory-server-core`, a single-member
+    replica set on 127.0.0.1). Its `MONGODB_VERSION` is the cluster's (`cluster/mongodb/mongodb.yaml` in
+    `../fremen-cluster`): change both together. The first run downloads the binary to `~/.cache/mongodb-binaries`; when
+    it can't, `npm test` fails before running any spec, unit ones included, so run the `unit` project alone.
+  - `useTestDatabase()` (`src/testing/test-database.ts`) gives the spec file its own database, with the client options
+    and indexes of `mongo.provider.ts`, and empties it after each test. The ingester's indexes come from
+    `ScrapeResultsService.ensureIndexes`. `plansOf(run)` returns the scans of the queries `run` sent.
+  - Safety: the address comes only from that setup. Never connect a spec to another one, and never read `.env`,
+    `MONGODB_URI` or `OSRS_TRACKER_MONGO_URI` in it: those are production.
+- Not covered against a real database: the hiscores clean-up (`clean-hiscores*.ts`).
 - In a worktree, `vitest.config.mjs` only picks up that checkout's `src/`, not other worktrees'. It counts as source in
   CI's `changes` job, like `src/`, so changing it runs build and test.
 
@@ -372,8 +386,8 @@ write; the first page is enough, since entries are prepended). A lookup overwrit
 `scrapingOffsets` and may prepend a hiscore entry (`buildRefreshUpdate`). Claude restores that itself, with an
 `update-many` that puts back the changed fields and removes a prepended entry. `POST /items/:id/lookup` only sets the
 item's `lastFetch` (`lastFetchHardcore` with `?world=hardcore`; it moves to the top of `GET /items`, or of
-`GET /items?world=hardcore`), so it needs nothing restored. Automated tests never need a database: they run on fakes
-(Tests).
+`GET /items?world=hardcore`), so it needs nothing restored. Automated tests never touch production: they run on fakes
+and a throwaway MongoDB (Tests).
 
 Live data is read and written through the `mongodb` MCP server (`.mcp.json`, database `osrs-tracker`), which connects
 with `OSRS_TRACKER_MONGO_URI` from the user's environment: the user `osrs-tracker-api` (`readWrite` on `osrs-tracker`

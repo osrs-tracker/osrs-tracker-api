@@ -28,6 +28,12 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
 
 ### Behind the scenes
 
+- The database queries are tested on a real MongoDB, locally and in CI: `npm test` starts a throwaway server of the
+  cluster's version (8.0.38, `mongodb-memory-server-core`) and never connects to another one. Until now they were only
+  checked as built, which can't show what MongoDB does with them. Covered: applying hiscores and player counts, player
+  refreshes and lookups, the news feed's retitled posts and archive paging, item browse, the items refresh, the
+  subscriptions query, and which index the hot reads use. The hiscores clean-up isn't yet. The binary is downloaded once
+  (100 MB) and cached in CI; `npm test -- --project unit` runs the other specs without it.
 - The API's and the ingester's pods no longer get a Kubernetes API token, which neither uses, and run with the container
   runtime's default seccomp profile.
 - Specs for the ingester's poll loop (nothing received while MongoDB is down, nothing deleted before its write or past a

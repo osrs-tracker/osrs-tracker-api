@@ -4,9 +4,8 @@ import { ParsePlayerCountRangePipe } from './parse-player-count-range.pipe';
 import { buildPlayerCountHistoryPipeline, readsDailyAverages } from './player-count-history';
 
 /**
- * There's no database in the tests, so this checks the pipeline: each range's start and what it averages over. The
- * hourly averages were checked against Atlas with `$documents` samples (#158); the stored daily averages against what
- * the API answered before reading them (#159).
+ * Checks the pipeline as built: each range's start and what it averages over. `player-counts.service.int.spec.ts` runs
+ * it on MongoDB.
  */
 describe('buildPlayerCountHistoryPipeline', () => {
   const now = new Date('2026-10-13T12:00:00Z');
