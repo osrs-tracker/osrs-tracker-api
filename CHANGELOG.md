@@ -45,6 +45,10 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
   refreshes and lookups, the news feed's retitled posts and archive paging, item browse, the items refresh, the
   subscriptions query, the nightly hiscores clean-up (every step that deletes data), and which index the hot reads use.
   The binary is downloaded once (100 MB) and cached in CI; `npm test -- --project unit` runs the other specs without it.
+- `@nestjs/resilience` 0.0.3 to 1.0.0, still pinned exactly. Nothing we use behaves differently: the policies, their
+  errors and their events are the same code, so the hiscores circuit breaker, the queue limits, the MongoDB connect
+  retry and the `resilience_*` metrics stay as they were. Its fixes are for presets with undefined fields or that share
+  a named breaker or bulkhead, which ours don't.
 - The API's and the ingester's pods no longer get a Kubernetes API token, which neither uses, and run with the container
   runtime's default seccomp profile.
 - Specs for the ingester's poll loop (nothing received while MongoDB is down, nothing deleted before its write or past a
