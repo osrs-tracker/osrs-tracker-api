@@ -12,7 +12,10 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
   (`git -C <path> push`). It ran this repo's npm scripts there, which don't exist, and reported that as a lint failure.
   It now hands over to the other repo's own hook, as osrs-tracker-web's does, and leaves a repo without one alone.
 - CI and `verify.sh` run ShellCheck on the shell scripts (Claude Code's hooks and skill scripts), as osrs-tracker-web
-  does. In a fresh clone without `node_modules`, `verify.sh` runs `npm ci` first.
+  does. Without any `node_modules` (a fresh clone, or a worktree whose main checkout has none), `verify.sh` runs
+  `npm ci` first.
+- The pre-push hook also checks a `git push` followed directly by `;`, `&`, `|` or `)`, such as `git push; …`, which it
+  skipped.
 
 ## 2026-12-12
 

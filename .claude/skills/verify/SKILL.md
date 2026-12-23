@@ -32,7 +32,7 @@ log with `rg -n` and read that range, rather than rerunning the check.
 7. `npm test` (Vitest doesn't type-check)
 8. `shellcheck` on `.claude/hooks/*.sh` and `.claude/skills/*/*.sh`, skipped where it isn't installed (CI runs it)
 
-In a fresh clone without `node_modules`, it runs `npm ci` first.
+It runs `npm ci` first when there is no `node_modules`: not in the checkout, nor, for a worktree, in the main checkout.
 
 Report each check's result (passed or failed), with the relevant output for a failure. Then fix every failure in one
 round (`npm run lint` and `npm run prettier` fix what they can; fix the rest by hand) and run the script again. Don't

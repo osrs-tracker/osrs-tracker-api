@@ -5,8 +5,10 @@ set -u
 # Plain output: the logs are read by Claude, not a terminal
 export NO_COLOR=1 FORCE_COLOR=0
 
-# A fresh clone (a cloud session) has no node_modules; a worktree uses the main checkout's, in a parent folder
-if [[ $PWD != */.claude/worktrees/* && ! -d node_modules ]]; then
+# A worktree uses the main checkout's node_modules, in a parent folder, but that one can be missing too
+main_modules=
+[[ $PWD == */.claude/worktrees/* ]] && main_modules=../../../node_modules
+if [[ ! -d node_modules && ! -d $main_modules ]]; then
   echo 'npm ci'
   npm ci --no-audit --no-fund >/dev/null || exit 1
 fi
