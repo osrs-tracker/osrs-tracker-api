@@ -14,26 +14,23 @@ rules, plus deploy and release steps. Keep detail there, not in this file.
 ## Commands
 
 - Verify: `.claude/skills/verify/verify.sh` runs `npm run prettier:ci`, `npm run lint:ci`, `npm run knip` (unused code),
-  `npm run jscpd` (copy-pasted code), `npx tsc --noEmit -p tsconfig.json`, `npm run build` and `npm test` at once and
-  reports every failure. The `verify` skill (`.claude/skills/verify/`) runs it, and Claude Code runs that skill before
-  each commit of a code change.
+  `npm run jscpd` (copy-pasted code), `npx tsc --noEmit -p tsconfig.json`, `npm run build`, `npm test` and `shellcheck`
+  (the hooks and skill scripts; skipped where it isn't installed) at once and reports every failure. The `verify` skill
+  (`.claude/skills/verify/`) runs it, and Claude Code runs that skill before each commit of a code change.
 - Dev server: `npm run start:dev` on port 3000. `.env` points at production data, through a port-forward to the
   cluster's MongoDB that the user runs with the admin kubeconfig (README, Running it locally): the `claude-agent`
   ServiceAccount can't port-forward, so when the connect fails, ask the user to start it.
 - A `git push` blocked by Claude's pre-push hook (a Claude Code hook, not a git hook): run `npm run lint` and
   `npm run prettier` (both fix what they can), fix the rest by hand, commit and push again.
 - Worktrees in `.claude/worktrees/` use the main checkout's `node_modules` (found in a parent folder); run `npm ci` in
-  one only when its `package.json` changes, and in the main checkout after pulling a dependency change (else new
-  worktrees build against the old packages). Claude Code copies the main checkout's `.env` into the worktrees it creates
-  (`.worktreeinclude`); a copy, so later edits to `.env` don't reach existing ones. Other sessions share port 3000:
-  check `ss -ltn | grep :3000` before `npm run start:dev`, and stop it when done.
-- Cloud sessions (claude.ai/code): put Node 26 first on the `PATH` when `node -v` is older
-  (`npm i --prefix /tmp/node26 node@26`, then `/tmp/node26/node_modules/.bin`). A session with several repos attached
-  loads no repo hooks and lists only one repo's `verify` skill, so run this checkout's `.claude/skills/verify/verify.sh`
-  yourself, before each commit and push. GitHub's GraphQL is blocked there, so `gh pr create`, `view`, `checks`, `edit`
-  and `merge` and `gh issue view` fail with a 403 (`gh pr diff` and `gh run` work): use
-  `gh api repos/osrs-tracker/osrs-tracker-api/pulls` and `…/commits/<sha>/check-runs`. There is no `.env` and no way to
-  the database, so rely on the specs (`src/app.e2e.spec.ts` boots the app on fakes) instead of the dev server.
+  one only when its `package.json` changes (`verify.sh` does it when the main checkout has none), and in the main
+  checkout after pulling a dependency change (else new worktrees build against the old packages). Claude Code copies the
+  main checkout's `.env` into the worktrees it creates (`.worktreeinclude`); a copy, so later edits to `.env` don't
+  reach existing ones. Other sessions share port 3000: check `ss -ltn | grep :3000` before `npm run start:dev`, and stop
+  it when done.
+- Work on this repo in a session started in its checkout on `local-server` (Remote Control from a project thread), not
+  in a cloud thread: a project's cloud threads never apply `.claude/settings.json` (hooks, permissions, env), however
+  many repos are attached ([docs](https://code.claude.com/docs/en/claude-projects.md)).
 
 ## Hard rules
 
