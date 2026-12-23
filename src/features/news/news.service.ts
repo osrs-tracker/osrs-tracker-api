@@ -255,7 +255,10 @@ export class NewsService {
     );
   }
 
-  /** Throws when the feed isn't RSS (e.g. an error page), so the caller can fall back to the cached copy. */
+  /**
+   * Throws when the feed isn't RSS (e.g. an error page), so the caller can fall back to the cached copy. Leaves out an
+   * incomplete post and one without a readable date, which would be stored as 1970.
+   */
   private parseOSRSNewsRSS(rss: string): OsrsNewsItem[] {
     const channel = this.xmlParser.parse(rss)?.rss?.channel;
     if (!channel || typeof channel !== 'object') throw new Error('Unexpected news feed: no RSS channel');
@@ -264,7 +267,7 @@ export class NewsService {
     const items: RssItem[] = channel.item ?? [];
 
     return items
-      .filter((val) => val?.title && val.link && val.enclosure?.url)
+      .filter((val) => val?.title && val.link && val.enclosure?.url && !isNaN(Date.parse(val.pubDate)))
       .map((val) => ({
         title: val.title,
         pubDate: new Date(val.pubDate),

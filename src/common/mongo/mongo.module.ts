@@ -11,7 +11,7 @@ import {
   mongoDBProvider,
 } from './mongo.provider';
 
-/** Bounds closing the client on shutdown, so an unreachable Atlas can't keep a terminating pod alive. */
+/** Bounds closing the client on shutdown, so an unreachable MongoDB can't keep a terminating pod alive. */
 const CLOSE_TIMEOUT_MS = 5_000;
 
 /** `MONGO_CLIENT` and `MONGODB_DATABASE` for every module, closing the client on shutdown. */

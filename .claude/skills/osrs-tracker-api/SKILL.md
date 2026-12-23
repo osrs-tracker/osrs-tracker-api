@@ -301,6 +301,8 @@ that one is on the author and the `conventions-reviewer`.
   (`/player-counts/live` sets `REVALIDATE` first, for its 502).
 - `/player-counts` and `/player-counts/latest` read only stored samples (no Jagex call), so they set `PLAYER_COUNT` with
   `@Header`, on every response.
+- A 5xx never keeps the route's `max-age`: `ServerErrorFilter` (`common/http/server-error.filter.ts`, global in
+  `AppModule`) replaces a `Cache-Control` already set with `REVALIDATE`, so "on every response" above excludes it.
 - GETs never write; lookups are recorded by browser-only POSTs, since crawlers hit the GETs during SSR. The one
   exception: a news feed refresh (`/news`, the first page of `/news/archive`) upserts the feed's posts into `news`
   (keyed on `link`), the same whoever asks; the e2e spec allows only that write (`FEED_STORE`).

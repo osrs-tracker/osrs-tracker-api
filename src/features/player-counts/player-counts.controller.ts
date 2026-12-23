@@ -12,7 +12,7 @@ export class PlayerCountsController {
   /**
    * The players online over `range` (`24h` when absent; see `buildPlayerCountHistoryPipeline`), oldest first; `[]`
    * before the first sample. A point has `hardcore` (players on Hardcore Worlds, inside `members` and `f2p`) only when
-   * its samples do: absent means unknown, never 0. 400 for any other `range`. `PLAYER_COUNT` on every response.
+   * its samples do: absent means unknown, never 0. 400 for any other `range`. `PLAYER_COUNT`, except on a 500 (`REVALIDATE`).
    */
   @Get()
   @Header('Cache-Control', CACHE_CONTROL.PLAYER_COUNT)
@@ -22,7 +22,7 @@ export class PlayerCountsController {
 
   /**
    * The newest sample of the players online (sampled every 10 minutes), as stored, so without `hardcore` when it was
-   * taken before that was recorded; 404 before the first one. `PLAYER_COUNT` on every response.
+   * taken before that was recorded; 404 before the first one. `PLAYER_COUNT`, except on a 500 (`REVALIDATE`).
    */
   @Get('latest')
   @Header('Cache-Control', CACHE_CONTROL.PLAYER_COUNT)

@@ -3,6 +3,23 @@
 Every change to the API, tooling included, newest day first. Claude Code sessions read this as the repo's history, so
 housekeeping is logged too. Doc-only changes and routine dependency bumps aren't: version control holds those.
 
+## 2026-12-23
+
+- A failed read is no longer cached: a 500 on a route that sets its `Cache-Control` up front (item search, browse and
+  new items, the top gainers, the player sitemap and the stored player counts) kept that header, so a browser that asked
+  during a MongoDB restart could keep the error for up to a day (`/items?letter=`). `ServerErrorFilter` replaces it with
+  `max-age=0, must-revalidate` on every 5xx.
+- News: a post whose title or text looks like a number or boolean (`2007`) stays text instead of being stored and served
+  as a number, and a post without a readable date is left out instead of being stored as 1970.
+- `GET /news/image` answers 400 for a repeated `url`, like the other params. The two were joined into one URL, which
+  also got around the 512-character limit; the request still only went to Jagex's CDN.
+
+### Behind the scenes
+
+- The API's and the ingester's pods no longer get a Kubernetes API token, which neither uses.
+- Specs for the ingester's poll loop (nothing received while MongoDB is down, nothing deleted before its write or past a
+  failure) and for how it applies hiscores (layout before entry, stale entries, alerts for paused players).
+
 ## 2026-12-12
 
 - Dependency updates: one top-level `minimatch` override, `^11.0.10`, replaces the one on

@@ -1,5 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER } from '@nestjs/core';
 import { ResilienceModule } from '@nestjs/resilience';
 import { requestLogger } from '@osrs-tracker/logger';
 import { ClsModule } from 'nestjs-cls';
@@ -7,6 +8,7 @@ import { AgentModule } from './common/agent/agent.module';
 import { logger } from './common/logger/logger';
 import { CLS_OPTIONS } from './common/logger/request-id';
 import { MongoModule } from './common/mongo/mongo.module';
+import { ServerErrorFilter } from './common/http/server-error.filter';
 import { ResilienceEventsListener } from './common/resilience/resilience-events';
 import { routeLabel } from './common/route/route-label';
 import { XMLModule } from './common/xml/xml.module';
@@ -37,7 +39,7 @@ import { NoIndexMiddleware } from './middleware/robots.middleware';
     ItemsModule,
     PlayerCountsModule,
   ],
-  providers: [ResilienceEventsListener],
+  providers: [ResilienceEventsListener, { provide: APP_FILTER, useClass: ServerErrorFilter }],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

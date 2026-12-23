@@ -13,6 +13,10 @@ describe('ParseNewsImageUrlPipe', () => {
     expect(() => pipe.transform(value)).toThrow('No URL provided');
   });
 
+  it('rejects a repeated URL', () => {
+    expect(() => pipe.transform([`${CDN}a.png`, `${CDN}b.png`])).toThrow('Give url at most once.');
+  });
+
   it('accepts 512 characters and rejects 513', () => {
     const url = (length: number) => CDN + 'a'.repeat(length - CDN.length);
 

@@ -25,6 +25,8 @@ spec:
         prometheus.io/port: '9090'
         prometheus.io/scrape: 'true'
     spec:
+      # Neither process calls the Kubernetes API
+      automountServiceAccountToken: false
       containers:
         - name: osrs-tracker-api
           image: freekmencke/osrs-tracker-api@sha256:baae58b01a05335ada82a96ff3036fe309bd13fb6ae10afa02420ac15d84dcf1
@@ -112,6 +114,7 @@ spec:
     spec:
       # Covers a batch being applied when the pod stops (seconds); the long poll is aborted at once
       terminationGracePeriodSeconds: 60
+      automountServiceAccountToken: false
       containers:
         - name: osrs-tracker-ingester
           # The same digest as osrs-tracker-api's: CD's deploy commit updates both

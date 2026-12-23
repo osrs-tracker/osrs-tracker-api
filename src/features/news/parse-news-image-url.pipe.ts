@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, PipeTransform } from '@nestjs/common';
+import { singleQueryValue } from '../../common/pipes/single-query-value';
 
 /** Jagex's CDN, where the feed's images live: the only origin `/news/image` fetches from. */
 const OSRS_CDN_ORIGIN = 'https://cdn.runescape.com';
@@ -10,8 +11,9 @@ const MAX_URL_LENGTH = 512;
  * route from fetching and converting another host's images (`https://cdn.runescape.com.evil.example/`).
  */
 @Injectable()
-export class ParseNewsImageUrlPipe implements PipeTransform<string | undefined, string> {
-  transform(value: string | undefined): string {
+export class ParseNewsImageUrlPipe implements PipeTransform<unknown, string> {
+  transform(raw: unknown): string {
+    const value = singleQueryValue('url', raw);
     if (!value) throw new BadRequestException('No URL provided');
     if (value.length > MAX_URL_LENGTH) {
       throw new BadRequestException(`URL must be ${MAX_URL_LENGTH} characters or less`);

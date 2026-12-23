@@ -42,7 +42,7 @@ export class ItemsController {
    *   or its release day from before then; see `DATA-MODEL.md`), with only `id`, `icon`, `name` and `addedAt`.
    *   `NEW_ITEMS`.
    *
-   * Each mode's `Cache-Control` is on every response of that mode; a 400 gets `REVALIDATE`.
+   * Each mode's `Cache-Control` is on every response of that mode; a 400 or 500 gets `REVALIDATE`.
    */
   @Get()
   @Header('Cache-Control', CACHE_CONTROL.REVALIDATE) // Before the pipe runs, so it's also a 400's

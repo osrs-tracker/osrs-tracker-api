@@ -159,6 +159,21 @@ describe('NewsService caches', () => {
     });
   });
 
+  describe('parsing the feed', () => {
+    it('keeps text that looks like a number or boolean as text', async () => {
+      answerWith(() => new Response(RSS.replace('Patch notes', '2007').replace('Notes<', 'true<')));
+
+      expect(await service.getRecentNews(4)).toMatchObject([{ title: '2007', description: 'true' }]);
+    });
+
+    it('leaves out a post without a readable date, which would be stored as 1970', async () => {
+      answerWith(() => new Response(RSS.replace('Thu, 08 Oct 2026 12:00:00 GMT', 'soon')));
+
+      expect(await service.getRecentNews(4)).toEqual([]);
+      expect(fakeNews.bulkWrite).not.toHaveBeenCalled();
+    });
+  });
+
   describe('storing the feed', () => {
     it("upserts the feed's posts keyed on link once per refresh", async () => {
       answerWith(() => new Response(RSS));

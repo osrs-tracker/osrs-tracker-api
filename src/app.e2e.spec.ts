@@ -63,6 +63,8 @@ interface Fakes {
   hiscores?: 'found' | 'notFound' | 'failed';
   /** Jagex's world list: answered, or failing. */
   worldList?: 'found' | 'failed';
+  /** Every read fails, as during a MongoDB restart. */
+  mongoDown?: boolean;
 }
 
 interface Case extends Fakes {
@@ -266,11 +268,15 @@ let fakes: Fakes = {};
 let collectionCalls: string[] = [];
 
 const cursor = (docs: object[]) => {
+  const read = async <T>(answer: T): Promise<T> => {
+    if (fakes.mongoDown) throw new Error('MongoDB is down');
+    return answer;
+  };
   const self = {
     sort: () => self,
     limit: () => self,
-    toArray: async () => docs,
-    next: async () => docs[0] ?? null,
+    toArray: () => read(docs),
+    next: () => read(docs[0] ?? null),
   };
   return self;
 };
@@ -290,6 +296,7 @@ const fakeDb = {
         get: (_target, method: string) => (): unknown => {
           collectionCalls.push(`${name}.${method}`);
           const docs = name === HISCORE_LAYOUTS_COLLECTION ? [LAYOUT] : (fakes.docs ?? []);
+          if (fakes.mongoDown && method === 'findOne') return Promise.reject(new Error('MongoDB is down'));
           if (method === 'findOne' || method === 'findOneAndUpdate') return Promise.resolve(docs[0] ?? null);
           if (method === 'find' || method === 'aggregate') return cursor(docs);
           return Promise.resolve({ acknowledged: true, matchedCount: 1, modifiedCount: 1, upsertedCount: 0 });
@@ -399,6 +406,22 @@ describe('GET routes', () => {
       (call) => !READ_METHODS.has(call.split('.')[1]) && !writes.includes(call),
     );
     expect(otherWrites).toEqual([]);
+  });
+
+  it.each([
+    '/items?letter=a',
+    '/items?sort=added',
+    '/sitemap/players',
+    '/player-counts',
+    '/player-counts/latest',
+    '/items/4151',
+  ])("doesn't let caches keep a 500: %s", async (url) => {
+    fakes = { mongoDown: true };
+
+    const response = await fetch(baseUrl + url);
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get('cache-control')).toBe(CACHE_CONTROL.REVALIDATE);
   });
 
   describe('POST /items/:id/lookup', () => {
