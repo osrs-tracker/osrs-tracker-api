@@ -179,14 +179,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-deps # zizmor: ignore[self-repository]
       # The *.int.spec.ts files run on a throwaway MongoDB, whose binary (a 100 MB download) the tests' setup fetches
-      # when it isn't in this cache
-      - name: Read the test MongoDB's version
-        id: mongodb
-        run: |
-          version=$(grep -oP "MONGODB_VERSION = '\K[^']+" src/testing/mongodb.global-setup.ts)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # when it isn't in this cache. Its version is a constant in that setup, hence the file in the key
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/mongodb-binaries
-          key: mongodb-binaries-${{ runner.os }}-${{ runner.arch }}-${{ steps.mongodb.outputs.version }}
+          key: mongodb-binaries-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/testing/mongodb.global-setup.ts') }}
       - run: npm test

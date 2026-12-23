@@ -47,19 +47,17 @@ export function useTestDatabase(): TestDatabase {
       return db;
     },
     async plansOf(run) {
-      await db.command({ profile: 2 });
+      const profile = db.collection('system.profile');
       try {
+        await db.command({ profile: 2 });
         await run();
+        const queries = await profile.find({ planSummary: { $exists: true } }, { sort: { ts: 1 } }).toArray();
+        // A plan with two scans, like an `$or`'s, lists both: `IXSCAN { a: 1 }, IXSCAN { b: 1 }`
+        return [...new Set(queries.flatMap(({ planSummary }) => (planSummary as string).split(/, (?=[A-Z])/)))];
       } finally {
         await db.command({ profile: 0 });
+        await profile.drop();
       }
-      const queries = await db
-        .collection('system.profile')
-        .find({ planSummary: { $exists: true } }, { sort: { ts: 1 } })
-        .toArray();
-      await db.dropCollection('system.profile');
-      // A plan with two scans, like an `$or`'s, lists both: `IXSCAN { a: 1 }, IXSCAN { b: 1 }`
-      return [...new Set(queries.flatMap(({ planSummary }) => (planSummary as string).split(/, (?=[A-Z])/)))];
     },
   };
 }
