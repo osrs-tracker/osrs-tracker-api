@@ -157,9 +157,8 @@ export class NewsService {
 
   /**
    * Upserts the feed's posts keyed on `link`, so they're kept after they leave the feed (it holds the newest 15), and
-   * hides the ones they replaced (`buildFeedWrites`). Once
-   * per feed refresh, whoever's request triggered it: the one write a GET can cause. A failure is logged, not thrown,
-   * so `/news` still answers.
+   * hides the ones they replaced (`buildFeedWrites`). Once per feed refresh, whoever's request triggered it: the one
+   * write a GET can cause. A failure is logged, not thrown, so `/news` still answers.
    */
   private async storeNews(items: OsrsNewsItem[]): Promise<void> {
     if (!items.length) return;

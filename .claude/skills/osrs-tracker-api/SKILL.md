@@ -306,7 +306,8 @@ that one is on the author and the `conventions-reviewer`.
   `AppModule`) replaces a `Cache-Control` already set with `REVALIDATE`, so "on every response" above excludes it.
 - GETs never write; lookups are recorded by browser-only POSTs, since crawlers hit the GETs during SSR. The one
   exception: a news feed refresh (`/news`, the first page of `/news/archive`) upserts the feed's posts into `news`
-  (keyed on `link`), the same whoever asks; the e2e spec allows only that write (`FEED_STORE`).
+  (keyed on `link`) and marks the ones they replaced (`replacedBy`), the same whoever asks; the e2e spec allows only
+  that write (`FEED_STORE`).
 - `/items/:id`, `/players/:username/hiscores`, and `/items` and `/players` without a query (the recent lists):
   `max-age=0, must-revalidate` so they're always fresh.
 - `/players/:username`: stored players get a dynamic `max-age` (`playerMaxAgeSeconds`), clamped to `[0, 900]`
