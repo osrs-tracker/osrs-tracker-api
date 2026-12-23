@@ -64,6 +64,18 @@ function response(answer: Answer, body: unknown = { name: 'player', skills, acti
 /** The username a hiscore request asked for. */
 const requestedName = (url: unknown) => new URL(String(url)).searchParams.get('player');
 
+/** The hiscore table a request asked for. */
+const requestedTable = (url: unknown) => new URL(String(url)).pathname.split('/')[1].replace(/^m=/, '') as HiscoreTable;
+
+/** The tables one lookup asks, in the order it asks them. */
+const TABLES: HiscoreTable[] = [
+  'hiscore_oldschool',
+  'hiscore_oldschool_ironman',
+  'hiscore_oldschool_ultimate',
+  'hiscore_oldschool_hardcore_ironman',
+  'hiscore_oldschool_hardcore_mains',
+];
+
 /** Answers every hiscore request with `answer` (and `body`) after a few milliseconds. */
 function answerWith(answer: Answer, body?: unknown) {
   mockFetch.mockImplementation(async () => {
@@ -72,42 +84,62 @@ function answerWith(answer: Answer, body?: unknown) {
   });
 }
 
-/** Holds every hiscore request open until answered, in the order they reach `fetch`, tracking how many run at once. */
+/**
+ * Holds every hiscore request open until answered or, like the real `fetch`, aborted, in the order they reach `fetch`,
+ * tracking how many run at once.
+ */
 function holdRequests() {
   const stats = { running: 0, maxRunning: 0 };
-  const held: { name: string | null; answer: (answer: Answer) => void }[] = [];
+  const held: { name: string | null; table: HiscoreTable; aborted: boolean; answer: (answer: Answer) => void }[] = [];
   mockFetch.mockImplementation(
-    (url) =>
-      new Promise((resolve) => {
+    (url, init) =>
+      new Promise((resolve, reject) => {
         stats.maxRunning = Math.max(stats.maxRunning, ++stats.running);
-        held.push({
+        const request = {
           name: requestedName(url),
-          answer: (answer) => {
+          table: requestedTable(url),
+          aborted: false,
+          answer: (answer: Answer) => {
             stats.running--;
             resolve(response(answer));
           },
+        };
+        init?.signal?.addEventListener('abort', () => {
+          stats.running--;
+          request.aborted = true;
+          reject(init.signal?.reason as Error);
         });
+        held.push(request);
       }),
   );
-  return { held, stats };
-}
 
-/** Answers held requests `from` to `to` (exclusive) with `answer` one by one, waiting for each to reach `fetch`. */
-async function answerHeld(held: ReturnType<typeof holdRequests>['held'], from: number, to: number, answer: Answer) {
-  for (let i = from; i < to; i++) {
-    await vi.waitFor(() => expect(held.length).toBeGreaterThan(i));
-    held[i].answer(answer);
-  }
+  /** Answers `name`'s request for `table` once it reaches `fetch`. */
+  const answer = async (name: string, table: HiscoreTable, status: Answer) => {
+    const request = await vi.waitFor(() => {
+      const found = held.find((candidate) => candidate.name === name && candidate.table === table);
+      if (!found) throw new Error(`${table} not asked for '${name}'`);
+      return found;
+    });
+    request.answer(status);
+  };
+
+  return { held, stats, answer };
 }
 
 describe('PlayersService hiscore lookups', () => {
   let service: PlayersService;
   let resilience: ResilienceService;
   let warn: MockInstance<Logger['warn']>;
+  let getConfig: MockInstance<() => string>;
+
+  /** Every slot and queue place is given back. */
+  const expectNoSlotsHeld = () =>
+    vi.waitFor(() => expect(resilience.bulkhead(JAGEX_HISCORES)).toMatchObject({ active: 0, queued: 0 }));
 
   beforeEach(async () => {
     mockFetch.mockReset();
     warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    getConfig = vi.fn(() => 'https://secure.runescape.com');
     // The same module options and preset as AppModule, so the limits tested are production's
     const moduleRef = await Test.createTestingModule({
       imports: [ResilienceModule.forRoot({ mapErrors: false, presets: { [JAGEX_HISCORES]: JAGEX_HISCORES_PRESET } })],
@@ -116,7 +148,7 @@ describe('PlayersService hiscore lookups', () => {
         { provide: AGENT, useValue: {} },
         { provide: MONGODB_DATABASE, useValue: { collection: () => ({}) } }, // Previews never touch the database
         { provide: HiscoreLayoutsService, useValue: {} }, // Nor its layouts
-        { provide: ConfigService, useValue: { get: () => 'https://secure.runescape.com' } },
+        { provide: ConfigService, useValue: { get: getConfig } },
       ],
     }).compile();
     service = moduleRef.get(PlayersService);
@@ -125,39 +157,83 @@ describe('PlayersService hiscore lookups', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it("asks only the normal table for a name that isn't on the hiscores, or when it fails", async () => {
-    answerWith('notFound');
-    expect(await service.previewPlayer('nobody', 0, false)).toEqual({ status: 'notFound' });
-    expect(mockFetch).toHaveBeenCalledTimes(1);
+  it('asks all five tables at once, before any of them answers', async () => {
+    const { held, answer } = holdRequests();
+    const preview = service.previewPlayer('toxsick', 0, false);
+
+    await vi.waitFor(() => expect(held).toHaveLength(5));
+    expect(held.map(({ table }) => table)).toEqual(TABLES);
     // Our user agent is added to the package's headers, not in their place
     expect(mockFetch.mock.calls[0][1]?.headers).toEqual({
       'cache-control': expect.any(String),
       'user-agent': USER_AGENT,
     });
 
-    mockFetch.mockClear();
-    answerWith('failed');
-    expect(await service.previewPlayer('down', 0, false)).toEqual({ status: 'failed' });
-    expect(mockFetch).toHaveBeenCalledTimes(1);
+    for (const table of TABLES) await answer('toxsick', table, 'found');
+    expect((await preview).status).toBe('found');
+    await expectNoSlotsHeld();
+  });
+
+  it.each(['notFound', 'failed'] as const)(
+    'answers %s as soon as the normal table does, and cancels the others without counting or logging them',
+    async (status) => {
+      const { held, answer } = holdRequests();
+      const preview = service.previewPlayer('player', 0, false);
+      await vi.waitFor(() => expect(held).toHaveLength(5));
+
+      await answer('player', 'hiscore_oldschool', status);
+
+      expect(await preview).toEqual({ status });
+      expect(held.map(({ aborted }) => aborted)).toEqual([false, true, true, true, true]);
+      await expectNoSlotsHeld();
+      expect(resilience.circuitBreaker(JAGEX_HISCORES).stats).toMatchObject({
+        total: 1,
+        failures: status === 'failed' ? 1 : 0,
+      });
+      expect(warn).toHaveBeenCalledTimes(status === 'failed' ? 1 : 0); // The normal table's own failure
+    },
+  );
+
+  it.each(TABLES.slice(1))('fails when only %s fails, whichever table answers first', async (failing) => {
+    for (const order of [TABLES, TABLES.toReversed()]) {
+      const { answer } = holdRequests();
+      const preview = service.previewPlayer('player', 0, false);
+      for (const table of order) await answer('player', table, table === failing ? 'failed' : 'found');
+      expect(await preview).toEqual({ status: 'failed' });
+    }
+  });
+
+  it('is not found when the normal table says so, even after another table failed', async () => {
+    const { answer } = holdRequests();
+    const preview = service.previewPlayer('nobody', 0, false);
+    await answer('nobody', 'hiscore_oldschool_ironman', 'failed');
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+    await answer('nobody', 'hiscore_oldschool', 'notFound');
+    expect(await preview).toEqual({ status: 'notFound' });
+  });
+
+  // Vitest fails the run on an unhandled rejection, which would end the process in production
+  it('leaves no unhandled rejection when another table throws before the normal one answers', async () => {
+    const { answer } = holdRequests();
+    getConfig.mockReturnValueOnce('https://secure.runescape.com').mockImplementation(() => {
+      throw new Error('unexpected');
+    });
+    const preview = service.previewPlayer('nobody', 0, false);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await answer('nobody', 'hiscore_oldschool', 'notFound');
+    expect(await preview).toEqual({ status: 'notFound' });
   });
 
   it('fails on a hiscore without the combat skills instead of throwing or storing a wrong combat level', async () => {
     answerWith('found', { name: 'truncated', skills: skills.slice(0, 5), activities: [] });
     expect(await service.previewPlayer('truncated', 0, false)).toEqual({ status: 'failed' });
-    expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(await service.refreshPlayerInfo('truncated', 0)).toBe('failed');
-  });
-
-  it('asks all five tables for a player that is on the hiscores', async () => {
-    answerWith('found');
-    expect((await service.previewPlayer('toxsick', 0, false)).status).toBe('found');
-    expect(mockFetch).toHaveBeenCalledTimes(5);
   });
 
   /** Answers each table in `tables` with its hiscore, and 404s the others. */
   function answerByTable(tables: Partial<Record<HiscoreTable, unknown>>) {
     mockFetch.mockImplementation(async (url) => {
-      const table = new URL(String(url)).pathname.split('/')[1].replace(/^m=/, '') as HiscoreTable;
+      const table = requestedTable(url);
       return table in tables ? response('found', tables[table]) : response('notFound');
     });
   }
@@ -258,64 +334,83 @@ describe('PlayersService hiscore lookups', () => {
     answerWith('notFound');
     await service.previewPlayer('nobody', 0, false);
     expect(await service.previewPlayer('nobody', 0, false)).toEqual({ status: 'notFound' });
-    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledTimes(5);
 
     expect(await service.refreshPlayerInfo('nobody', 0)).toBe('notFound'); // A lookup asks again
-    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch).toHaveBeenCalledTimes(10);
 
     answerWith('failed');
     await service.previewPlayer('down', 0, false);
     await service.previewPlayer('down', 0, false);
-    expect(mockFetch).toHaveBeenCalledTimes(4);
+    expect(mockFetch).toHaveBeenCalledTimes(20);
   });
 
-  it('caps the hiscore requests in flight across names, first come first served, and a failure frees its slot', async () => {
-    const { held, stats } = holdRequests();
-    const names = Array.from({ length: MAX_CONCURRENT_HISCORE_REQUESTS + 4 }, (_, i) => `player${i}`);
+  it('caps the hiscore requests in flight across names, first come first served, and a settled lookup frees all its slots', async () => {
+    const { held, stats, answer } = holdRequests();
+    const names = ['player0', 'player1', 'player2'];
     const previews = Promise.all(names.map((name) => service.previewPlayer(name, 0, false)));
 
     await vi.waitFor(() => expect(held).toHaveLength(MAX_CONCURRENT_HISCORE_REQUESTS));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(held).toHaveLength(MAX_CONCURRENT_HISCORE_REQUESTS); // The rest wait
 
-    held[0].answer('failed');
-    await vi.waitFor(() => expect(held).toHaveLength(MAX_CONCURRENT_HISCORE_REQUESTS + 1));
-    await answerHeld(held, 1, names.length, 'notFound');
+    await answer('player0', 'hiscore_oldschool', 'failed'); // Its own slot, and those of the four it cancels
+    await vi.waitFor(() => expect(held).toHaveLength(MAX_CONCURRENT_HISCORE_REQUESTS + TABLES.length));
+    for (const table of TABLES) await answer('player1', table, 'found');
+    await answer('player2', 'hiscore_oldschool', 'notFound');
 
-    expect((await previews).map((result) => result.status)).toEqual([
-      'failed',
-      ...names.slice(1).map(() => 'notFound'),
-    ]);
-    expect(held.map(({ name }) => name)).toEqual(names);
+    expect((await previews).map((result) => result.status)).toEqual(['failed', 'found', 'notFound']);
+    const asked = names.flatMap((name) => TABLES.map((table) => ({ name, table })));
+    expect(held.map(({ name, table }) => ({ name, table }))).toEqual(asked.slice(0, held.length));
     expect(stats.maxRunning).toBe(MAX_CONCURRENT_HISCORE_REQUESTS);
+    await expectNoSlotsHeld();
   });
 
-  it('fails at once without asking Jagex when the queue is full', async () => {
-    const { held } = holdRequests();
-    const waiting = MAX_CONCURRENT_HISCORE_REQUESTS + MAX_QUEUED_HISCORE_REQUESTS;
-    const previews = Promise.all(
-      Array.from({ length: waiting }, (_, i) => service.previewPlayer(`player${i}`, 0, false)),
+  it('takes the requests of a settled lookup out of the queue', async () => {
+    const { held, answer } = holdRequests();
+    const previews = ['player0', 'player1'].map((name) => service.previewPlayer(name, 0, false));
+    await vi.waitFor(() => expect(held).toHaveLength(MAX_CONCURRENT_HISCORE_REQUESTS));
+    expect(resilience.bulkhead(JAGEX_HISCORES).queued).toBe(2); // Both of player1
+
+    await answer('player1', 'hiscore_oldschool', 'notFound');
+    expect(await previews[1]).toEqual({ status: 'notFound' });
+    await vi.waitFor(() =>
+      expect(resilience.bulkhead(JAGEX_HISCORES)).toMatchObject({ active: TABLES.length, queued: 0 }),
     );
+
+    await answer('player0', 'hiscore_oldschool', 'notFound');
+    await previews[0];
+    // The normal table's slot goes to the first in the queue before the lookup hears its answer, so that one starts and
+    // is aborted at once; the last never starts
+    const others = held.filter(({ name, table }) => name === 'player1' && table !== 'hiscore_oldschool');
+    expect(others.map(({ table, aborted }) => ({ table, aborted }))).toEqual(
+      TABLES.slice(1, 4).map((table) => ({ table, aborted: true })),
+    );
+    await expectNoSlotsHeld();
+  });
+
+  it('holds eight lookups at once, and fails the next at once without asking Jagex', async () => {
+    const { held, answer } = holdRequests();
+    const names = Array.from({ length: 8 }, (_, i) => `player${i}`);
+    expect(names.length * TABLES.length).toBe(MAX_CONCURRENT_HISCORE_REQUESTS + MAX_QUEUED_HISCORE_REQUESTS);
+    const previews = Promise.all(names.map((name) => service.previewPlayer(name, 0, false)));
     await vi.waitFor(() => expect(held).toHaveLength(MAX_CONCURRENT_HISCORE_REQUESTS));
 
     expect(await service.previewPlayer('one-too-many', 0, false)).toEqual({ status: 'failed' });
     expect(mockFetch).toHaveBeenCalledTimes(MAX_CONCURRENT_HISCORE_REQUESTS);
     expect(warn).not.toHaveBeenCalled(); // ResilienceEventsListener logs rejections, throttled
 
-    await answerHeld(held, 0, waiting, 'notFound');
+    for (const name of names) await answer(name, 'hiscore_oldschool', 'notFound');
     expect((await previews).every((result) => result.status === 'notFound')).toBe(true);
     expect(held.map(({ name }) => name)).not.toContain('one-too-many');
+    await expectNoSlotsHeld();
   });
 
   it('fails a request that waits longer than the queue timeout for a slot, without asking Jagex', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      const { held } = holdRequests();
-      const previews = Promise.all(
-        Array.from({ length: MAX_CONCURRENT_HISCORE_REQUESTS }, (_, i) =>
-          service.previewPlayer(`player${i}`, 0, false),
-        ),
-      );
+      const { held, answer } = holdRequests();
+      const previews = Promise.all(['player0', 'player1'].map((name) => service.previewPlayer(name, 0, false)));
       await vi.waitFor(() => expect(held).toHaveLength(MAX_CONCURRENT_HISCORE_REQUESTS));
       const queued = service.previewPlayer('waits-too-long', 0, false);
 
@@ -323,8 +418,9 @@ describe('PlayersService hiscore lookups', () => {
       expect(await queued).toEqual({ status: 'failed' });
       expect(held.map(({ name }) => name)).not.toContain('waits-too-long');
 
-      await answerHeld(held, 0, MAX_CONCURRENT_HISCORE_REQUESTS, 'notFound');
+      for (const name of ['player0', 'player1']) await answer(name, 'hiscore_oldschool', 'notFound');
       await previews;
+      await expectNoSlotsHeld();
     } finally {
       vi.useRealTimers();
     }
@@ -333,15 +429,54 @@ describe('PlayersService hiscore lookups', () => {
   it('stops asking Jagex once enough requests failed', async () => {
     answerWith('failed');
     const { minimumCalls } = JAGEX_HISCORES_PRESET.circuitBreaker as { minimumCalls: number };
-    for (let i = 0; i < minimumCalls; i++) {
+    // At least one counted failure per lookup: the others are often cancelled before they answer
+    for (let i = 0; i < minimumCalls && resilience.circuitBreaker(JAGEX_HISCORES).state === 'closed'; i++) {
       expect(await service.previewPlayer(`down${i}`, 0, false)).toEqual({ status: 'failed' });
     }
     expect(resilience.circuitBreaker(JAGEX_HISCORES).state).toBe('open');
 
     warn.mockClear();
+    mockFetch.mockClear();
     expect(await service.previewPlayer('toxsick', 0, false)).toEqual({ status: 'failed' });
-    expect(mockFetch).toHaveBeenCalledTimes(minimumCalls);
+    expect(mockFetch).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled(); // An open circuit isn't logged per lookup
+  });
+
+  it('keeps asking Jagex after one lookup whose five requests all failed, whatever succeeded before or after it', async () => {
+    for (const found of [0, 1, 2]) {
+      resilience.circuitBreaker(JAGEX_HISCORES).reset();
+      answerWith('found');
+      for (let i = 0; i < found; i++) await service.previewPlayer(`before${i}`, 0, false);
+
+      const { answer } = holdRequests();
+      const unlucky = service.previewPlayer('unlucky', 0, false);
+      for (const table of TABLES.toReversed()) {
+        const { failures } = resilience.circuitBreaker(JAGEX_HISCORES).stats;
+        await answer('unlucky', table, 'failed');
+        await vi.waitFor(() => expect(resilience.circuitBreaker(JAGEX_HISCORES).stats.failures).toBe(failures + 1));
+      }
+      expect(await unlucky).toEqual({ status: 'failed' });
+
+      answerWith('found');
+      expect((await service.previewPlayer('unlucky', 0, false)).status).toBe('found');
+      expect(resilience.circuitBreaker(JAGEX_HISCORES).state).toBe('closed');
+    }
+  });
+
+  it('asks the normal table first after an outage, so the one probe the breaker allows can succeed the lookup', async () => {
+    const breaker = resilience.circuitBreaker(JAGEX_HISCORES);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    breaker.trip();
+    clock.mockReturnValue(now + 30_000);
+
+    const { held, answer } = holdRequests();
+    const preview = service.previewPlayer('toxsick', 0, false);
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    for (const table of TABLES) await answer('toxsick', table, 'found');
+
+    expect((await preview).status).toBe('found');
+    expect(breaker.state).toBe('closed');
   });
 
   it('counts players that are not on the hiscores as successes, not failures', async () => {
