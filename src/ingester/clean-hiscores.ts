@@ -45,6 +45,24 @@ export function weeklyEntryUpsert(
   };
 }
 
+/**
+ * The filters for the weekly entries of `candidates` that are gone from `players` (read after the delete): all of a
+ * player's when it no longer exists, else those of its `dropped` offsets it has neither active nor paused.
+ */
+export function weeklyOfRemoved(
+  candidates: readonly { username: string; dropped?: number[] }[],
+  players: readonly Pick<StoredPlayer, 'username' | 'scrapingOffsets' | 'pausedScrapingOffsets'>[],
+): Filter<PlayerHistoryWeek>[] {
+  const byName = new Map(players.map((player) => [player.username, player]));
+  return candidates.flatMap(({ username, dropped = [] }) => {
+    const player = byName.get(username);
+    if (!player) return [{ username }];
+    const offsets = [...(player.scrapingOffsets ?? []), ...(player.pausedScrapingOffsets ?? [])];
+    const gone = dropped.filter((offset) => !offsets.includes(offset));
+    return gone.length ? [{ username, o: { $in: gone } }] : [];
+  });
+}
+
 /** The players `dropUnusedScrapingOffsetsPipeline` runs on: those with an offset, active or paused. */
 export const HAS_SCRAPING_OFFSETS: Filter<StoredPlayer> = {
   $or: [{ 'scrapingOffsets.0': { $exists: true } }, { 'pausedScrapingOffsets.0': { $exists: true } }],

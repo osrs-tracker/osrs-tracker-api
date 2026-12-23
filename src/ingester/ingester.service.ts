@@ -165,7 +165,7 @@ export class IngesterService implements OnApplicationBootstrap, BeforeApplicatio
 
   /**
    * Creates the ingester's indexes once Mongo answers (it isn't connected at startup), retrying each cycle until that
-   * succeeds. Receiving goes on meanwhile: the indexes already exist in every database but a new one.
+   * succeeds. Receiving goes on meanwhile: an index is only missing on a new database, or on the first start after adding it.
    */
   private async ensureIndexes(): Promise<void> {
     try {

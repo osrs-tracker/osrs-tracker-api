@@ -37,9 +37,9 @@ review rules go in `## Review rules`.
   in `osrs-tracker-api.yaml`: change both together). New indexes go in `mongo.provider.ts`, the only place the API
   creates indexes (never per request); the ingester's, `MongoModule.forIngester()`, doesn't connect at startup (see The
   ingester), and its poll loop creates the ingester's own indexes (`ScrapeResultsService.ensureIndexes`, the player
-  count collections) once Mongo answers. `/healthy` only answers once bootstrap, including the Mongo connect, is done
-  (the metrics server starts listening then, which is what the `startupProbe` waits for); after that it stays liveness
-  only and never checks Mongo.
+  count collections and `playerHistoryWeekly`) once Mongo answers. `/healthy` only answers once bootstrap, including the
+  Mongo connect, is done (the metrics server starts listening then, which is what the `startupProbe` waits for); after
+  that it stays liveness only and never checks Mongo.
 - Collection names are constants in `common/mongo/collections.ts` (never a string literal); a service opens its
   collection once, in its constructor. The collections, their fields, writers and index owners are described in
   [`DATA-MODEL.md`](../../../DATA-MODEL.md): a new or changed index or stored field updates it in the same diff, and

@@ -106,9 +106,11 @@ then. Written only by the ingester's clean job. Nothing reads it yet: osrs-track
 
 Just before the clean job pulls the entries older than `MAX_AGE_IN_DAYS`, it upserts the oldest of them per offset and
 week with `$setOnInsert`. So a week keeps its first entry (Monday's, unless that scrape was missed), the later days of
-that week find it stored, and a repeated run changes nothing. When the copy fails, the job stops before the pull. The
-job deletes the weekly entries of an offset it drops and of a player it deletes, each before that offset or player
-itself, so the next run repairs one that stopped in between.
+that week find it stored, and a repeated run changes nothing. When the copy fails, the job stops before the pull. A
+player whose entries can't be decoded keeps its old ones, and the run counts as failed. The job deletes the weekly
+entries of an offset it drops and of a player it deletes, right after, and only when a fresh read shows it's really
+gone. A run that stops in between leaves them behind; nothing cleans those up, and a player that returns gets its own
+history back.
 
 ## `hiscoreLayouts`
 

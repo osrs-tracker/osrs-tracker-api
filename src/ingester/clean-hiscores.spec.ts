@@ -1,6 +1,6 @@
 import { HiscoreEntry, SkillEnum } from '@osrs-tracker/models';
 import { describe, expect, it } from 'vitest';
-import { entriesToKeepWeekly, startOfUTCWeek, weeklyEntryUpsert } from './clean-hiscores';
+import { entriesToKeepWeekly, startOfUTCWeek, weeklyEntryUpsert, weeklyOfRemoved } from './clean-hiscores';
 
 const entry = (date: string, scrapingOffset = 0): HiscoreEntry => ({
   date: new Date(date),
@@ -45,6 +45,22 @@ describe('entriesToKeepWeekly', () => {
 
   it('keeps nothing when every entry is newer', () => {
     expect(entriesToKeepWeekly([entry('2026-09-30T00:00:00Z')], cutoff)).toEqual([]);
+  });
+});
+
+describe('weeklyOfRemoved', () => {
+  it('takes all weekly entries of a deleted player, and only the dropped offsets of one that stays', () => {
+    const candidates = [{ username: 'gone' }, { username: 'zezima', dropped: [3, 5] }];
+    expect(weeklyOfRemoved(candidates, [{ username: 'zezima', scrapingOffsets: [0] }])).toEqual([
+      { username: 'gone' },
+      { username: 'zezima', o: { $in: [3, 5] } },
+    ]);
+  });
+
+  it('spares a player or an offset that came back in the meantime', () => {
+    const candidates = [{ username: 'back' }, { username: 'zezima', dropped: [3, 5] }];
+    const players = [{ username: 'back' }, { username: 'zezima', scrapingOffsets: [3], pausedScrapingOffsets: [5] }];
+    expect(weeklyOfRemoved(candidates, players)).toEqual([]);
   });
 });
 

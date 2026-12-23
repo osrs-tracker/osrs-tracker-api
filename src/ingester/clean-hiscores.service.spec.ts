@@ -42,7 +42,8 @@ function setup({ scraped = true, entries = ENTRIES } = {}) {
     updateMany: vi.fn(async () => ({ modifiedCount: 1 })),
     distinct: vi.fn(async () => [1, 2]),
     find: vi.fn((filter: unknown) => ({
-      toArray: async () => (filter === HAS_NO_HISCORE_ENTRIES ? [{ username: 'gone' }] : []),
+      // Read again after the deletes: zezima is still there, without offset 3
+      toArray: async () => [{ username: filter === HAS_NO_HISCORE_ENTRIES ? 'gone' : 'zezima' }],
       async *[Symbol.asyncIterator]() {
         yield { username: 'zezima', hiscoreEntries: entries };
       },
@@ -86,7 +87,7 @@ describe('CleanHiscoresService', () => {
 
     const [dropUpdate, pull] = players.updateMany.mock.calls as unknown[][];
     expect(dropUpdate[0]).toEqual(HAS_SCRAPING_OFFSETS);
-    expect(pull).toEqual([{}, { $pull: { hiscoreEntries: { d: { $lt: CUTOFF } } } }]);
+    expect(pull).toEqual([{ username: { $nin: [] } }, { $pull: { hiscoreEntries: { d: { $lt: CUTOFF } } } }]);
     // a layout only weekly entries use stays
     expect(layouts.deleteMany).toHaveBeenCalledWith({
       _id: { $nin: [1, 2, 3] },
@@ -112,7 +113,7 @@ describe('CleanHiscoresService', () => {
     const { service, players, weekly } = setup();
     await service.clean(new AbortController().signal);
 
-    expect(players.find.mock.calls[0][0]).toEqual({ 'hiscoreEntries.d': { $lt: CUTOFF } });
+    expect(players.find.mock.calls).toContainEqual([{ 'hiscoreEntries.d': { $lt: CUTOFF } }, expect.anything()]);
     const { d, o, l } = ENTRIES[2];
     expect(weekly.bulkWrite).toHaveBeenCalledExactlyOnceWith([
       {
@@ -138,31 +139,31 @@ describe('CleanHiscoresService', () => {
   it('pulls nothing when the weekly copy fails', async () => {
     const { service, players, weekly } = setup();
     weekly.bulkWrite.mockRejectedValueOnce(new Error('Mongo is down'));
-    await expect(service.clean(new AbortController().signal)).rejects.toThrow(
-      "Couldn't keep the weekly hiscores of 'zezima'",
-    );
+    await expect(service.clean(new AbortController().signal)).rejects.toThrow('Mongo is down');
     expect(players.updateMany).toHaveBeenCalledOnce(); // only the unused offsets
     expect(players.deleteMany).not.toHaveBeenCalled();
   });
 
-  it('pulls nothing when an entry can not be decoded', async () => {
+  it('leaves the old entries of a player it can not read, cleans the rest, then fails the run', async () => {
     const { service, players, weekly } = setup({ entries: ENTRIES.slice(1) }); // bare values without a newer entry
-    await expect(service.clean(new AbortController().signal)).rejects.toThrow('zezima');
+    await expect(service.clean(new AbortController().signal)).rejects.toThrow("Couldn't read the hiscores of zezima");
+
     expect(weekly.bulkWrite).not.toHaveBeenCalled();
-    expect(players.updateMany).toHaveBeenCalledOnce();
+    expect((players.updateMany.mock.calls as unknown[][])[1][0]).toEqual({ username: { $nin: ['zezima'] } });
+    expect(players.deleteMany).toHaveBeenCalledOnce();
   });
 
-  it('deletes the weekly entries of dropped offsets and deleted players, before those themselves', async () => {
+  it('deletes the weekly entries of dropped offsets and deleted players, after those themselves', async () => {
     const { service, players, weekly } = setup();
     await service.clean(new AbortController().signal);
 
     expect(weekly.deleteMany.mock.calls).toEqual([
       [{ $or: [{ username: 'zezima', o: { $in: [3] } }] }],
-      [{ username: { $in: ['gone'] } }],
+      [{ $or: [{ username: 'gone' }] }],
     ]);
     const [dropped, deleted] = weekly.deleteMany.mock.invocationCallOrder;
-    expect(dropped).toBeLessThan(players.updateMany.mock.invocationCallOrder[0]);
-    expect(deleted).toBeLessThan(players.deleteMany.mock.invocationCallOrder[0]);
+    expect(dropped).toBeGreaterThan(players.updateMany.mock.invocationCallOrder[0]);
+    expect(deleted).toBeGreaterThan(players.deleteMany.mock.invocationCallOrder[0]);
   });
 
   it('alerts, then fails the run, when nothing was scraped in 2 days', async () => {
