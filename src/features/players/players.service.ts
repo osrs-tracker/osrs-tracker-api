@@ -75,7 +75,7 @@ export class PlayersService {
    * stops asking while Jagex is down (`JAGEX_HISCORES_PRESET`).
    */
   private readonly hiscoresPolicy: ResiliencePolicy;
-  /** The circuit breaker inside `hiscoresPolicy`. */
+  /** `hiscoresPolicy`'s breaker, read to ask the normal table alone while it lets only a probe through. */
   private readonly hiscoresBreaker: CircuitBreakerPolicy;
   /** Hiscore lookups in flight by username, shared by concurrent previews and refreshes of one name. */
   private readonly pendingLookups = new Map<string, Promise<PlayerStatusAndType>>();

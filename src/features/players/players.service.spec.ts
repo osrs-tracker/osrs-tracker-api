@@ -95,16 +95,19 @@ function holdRequests() {
     (url, init) =>
       new Promise((resolve, reject) => {
         stats.maxRunning = Math.max(stats.maxRunning, ++stats.running);
+        let answered = false;
         const request = {
           name: requestedName(url),
           table: requestedTable(url),
           aborted: false,
           answer: (answer: Answer) => {
+            answered = true;
             stats.running--;
             resolve(response(answer));
           },
         };
         init?.signal?.addEventListener('abort', () => {
+          if (answered) return;
           stats.running--;
           request.aborted = true;
           reject(init.signal?.reason as Error);

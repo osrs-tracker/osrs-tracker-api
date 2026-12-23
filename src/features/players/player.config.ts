@@ -11,8 +11,8 @@ export const MAX_CONCURRENT_HISCORE_REQUESTS = 8;
 
 /**
  * Hiscore requests waiting for a slot; beyond that they fail at once (503 or `refreshFailed`) instead of holding a
- * visitor's request open. 4x the concurrency: at five requests a lookup this holds about six lookups, so eight at once
- * with those in flight. The last one waits four rounds of requests, about 3s at Jagex's usual 0.7 to 0.9s each.
+ * visitor's request open. 4x the concurrency: 8 in flight and 32 queued are 40 requests, or eight lookups of five. The
+ * last of the eight waits for four rounds of requests, about 3s at Jagex's usual 0.7 to 0.9s each.
  */
 export const MAX_QUEUED_HISCORE_REQUESTS = 4 * MAX_CONCURRENT_HISCORE_REQUESTS;
 
