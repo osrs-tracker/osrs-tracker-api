@@ -14,8 +14,10 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
 - Player history no longer ends at 90 days. Before the nightly clean-up deletes the hiscores older than that, it now
   keeps one per player and offset per week in a new collection, `playerHistoryWeekly`, for as long as the player is
   kept. A copy that fails stops the clean-up before it deletes anything, and a player whose entries can't be read keeps
-  them. Nothing serves these entries yet (osrs-tracker/osrs-tracker-api#286); this comes first because a deleted day
-  can't be recovered.
+  them. `GET /players/:username/hiscores?resolution=weekly` serves these entries, newest first, with the same `limit`,
+  `skip` and shape as the daily ones; without the param the route answers as before. `trackedSince` in
+  `GET /players/:username` is now the oldest weekly entry when there is one, so it keeps showing where a player's
+  history starts instead of moving along with the 90 days.
 - `GET /players/:username` returns `hiscoreNotFoundSince` for a stored player whose scrapes don't find them on the
   hiscores (renamed, banned or unranked): the date of the first scrape that didn't. The web app needs it for its page
   about players who left the hiscores. Other players don't have the field. `POST /players/:username/lookup` returns it

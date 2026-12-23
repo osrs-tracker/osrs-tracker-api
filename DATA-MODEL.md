@@ -41,7 +41,8 @@ osrs-tracker/osrs-tracker-aws#52). Both writers prepend with `hiscoreEntriesWrit
 (a pipeline update: the ingester's bulk write, `hiscoreEntryUpdate` in `src/ingester/scrape-results.ts`, and the API's
 `buildRefreshUpdate` in `src/features/players/player.policy.ts`), and readers decode with `decodeHiscoreEntries`. Bare
 values only point to newer entries, so readers must decode from the newest entry, and the order matters: the API takes
-the first matching entry as the latest and the last as `trackedSince`, and its player sitemap (`GET /sitemap/players`,
+the first matching entry as the latest and the last as `trackedSince` (when the offset has no
+[weekly entries](#playerhistoryweekly)), and its player sitemap (`GET /sitemap/players`,
 `src/features/players/player-sitemap.ts`) lists players whose first entry is at most 30 days old. The top gainers
 (`GET /players?sort=gain`, `src/features/players/top-gainers.ts`) diff each player's first two offset-0 entries, only
 when they are from consecutive days (the newest from the newest settled slot, the previous one from the slot before).
@@ -96,7 +97,8 @@ table.
 
 The history from before the 90 days in `players`: one hiscore entry per player, scraping offset and week, kept as long
 as the player (osrs-tracker/osrs-tracker-api#285). Since the first clean job after its release; older days were gone by
-then. Written only by the ingester's clean job. Nothing reads it yet: osrs-tracker/osrs-tracker-api#286 serves it.
+then. Written only by the ingester's clean job. Read by the API: `GET /players/:username/hiscores?resolution=weekly`
+serves the entries, and the oldest one is `trackedSince` in `GET /players/:username` (else the oldest daily entry).
 
 | Field                   | Notes                                                                                                                                                                                                                                                  |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -262,7 +264,7 @@ One owner per index. The owner creates it; everyone else may rely on it (`hint`)
 | `items`               | `{ addedAt: -1 }`, partial (`$exists`)           | API, at startup                                                                                                                                               | API `getNewItems` (`hint`).                                                                                                                   |
 | `playerCounts`        | `{ date: 1 }`, unique                            | The ingester, once Mongo answers after a start (`ScrapeResultsService.ensureIndexes`); record-player-count created it until osrs-tracker/osrs-tracker-aws#166 | API latest count and history ranges; the ingester's upsert on `date` (unique since 2026-10-22, so a repeat can't store a sample twice).       |
 | `playerCountsDaily`   | `{ date: 1 }`, unique                            | The ingester, once Mongo answers after a start (`ScrapeResultsService.ensureIndexes`); record-player-count created it until osrs-tracker/osrs-tracker-aws#166 | The ingester's `$merge` (its `on` needs a unique index); API `1y` and `all` history.                                                          |
-| `playerHistoryWeekly` | `{ username: 1, o: 1, w: -1 }`, unique           | The ingester, once Mongo answers after a start (`ScrapeResultsService.ensureIndexes`)                                                                         | The clean job's upsert per week, and its deletes by `username`.                                                                               |
+| `playerHistoryWeekly` | `{ username: 1, o: 1, w: -1 }`, unique           | The ingester, once Mongo answers after a start (`ScrapeResultsService.ensureIndexes`)                                                                         | The clean job's upsert per week, and its deletes by `username`; the API's `getPlayer` and `getPlayerWeeklyHiscores` (no `hint`).              |
 | `news`                | `{ link: 1 }`, unique                            | API, at startup                                                                                                                                               | API `storeNews` upsert (no `hint`).                                                                                                           |
 | `news`                | `{ pubDate: -1, link: -1 }`                      | API, at startup                                                                                                                                               | API `getNewsArchive` (`NEWS_ARCHIVE_SORT`, no `hint`); replaced `{ pubDate: -1 }` on 2026-10-25, which nothing read once `getNewsSince` went. |
 
