@@ -1,12 +1,74 @@
-import { StoredPlayer } from '@osrs-tracker/models';
-import { Document, Filter } from 'mongodb';
+import { HiscoreEntry, StoredHiscoreEntry, StoredPlayer } from '@osrs-tracker/models';
+import { millisecondsInDay as DAY } from 'date-fns/constants';
+import { AnyBulkWriteOperation, Document, Filter } from 'mongodb';
+import { startOfUTCDay } from './scrape-results';
+
+/** A `playerHistoryWeekly` document: the entry kept for a player, offset (`o`) and week, always stored in full. */
+export interface PlayerHistoryWeek extends StoredHiscoreEntry {
+  username: string;
+  /** The start of the entry's week (`startOfUTCWeek`) */
+  w: Date;
+}
+
+/** The start of `date`'s week: Monday 00:00 UTC. */
+export function startOfUTCWeek(date: Date): Date {
+  const day = startOfUTCDay(date);
+  return new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * DAY);
+}
+
+/**
+ * Which of a player's entries to keep before those older than `cutoff` are pulled: per offset and week, the oldest one
+ * about to go. The rest of that week goes on later nights, when the week is stored already (`weeklyEntryUpsert`).
+ */
+export function entriesToKeepWeekly(entries: readonly HiscoreEntry[], cutoff: Date): HiscoreEntry[] {
+  const kept = new Map<string, HiscoreEntry>();
+  for (const entry of entries) {
+    if (entry.date >= cutoff) continue;
+    const key = `${entry.scrapingOffset} ${startOfUTCWeek(entry.date).getTime()}`;
+    const other = kept.get(key);
+    if (!other || entry.date < other.date) kept.set(key, entry);
+  }
+  return [...kept.values()];
+}
+
+/** Stores `entry` (in full, from `encodeHiscoreEntry`) as its week's, unless that week has one. Safe to repeat. */
+export function weeklyEntryUpsert(
+  username: string,
+  { o, ...fields }: StoredHiscoreEntry,
+): AnyBulkWriteOperation<PlayerHistoryWeek> {
+  return {
+    updateOne: {
+      filter: { username, o, w: startOfUTCWeek(fields.d) },
+      update: { $setOnInsert: fields },
+      upsert: true,
+    },
+  };
+}
+
+/**
+ * The filters for the weekly entries of `candidates` that are gone from `players` (read after the delete): all of a
+ * player's when it no longer exists, else those of its `dropped` offsets it has neither active nor paused.
+ */
+export function weeklyOfRemoved(
+  candidates: readonly { username: string; dropped?: number[] }[],
+  players: readonly Pick<StoredPlayer, 'username' | 'scrapingOffsets' | 'pausedScrapingOffsets'>[],
+): Filter<PlayerHistoryWeek>[] {
+  const byName = new Map(players.map((player) => [player.username, player]));
+  return candidates.flatMap(({ username, dropped = [] }) => {
+    const player = byName.get(username);
+    if (!player) return [{ username }];
+    const offsets = [...(player.scrapingOffsets ?? []), ...(player.pausedScrapingOffsets ?? [])];
+    const gone = dropped.filter((offset) => !offsets.includes(offset));
+    return gone.length ? [{ username, o: { $in: gone } }] : [];
+  });
+}
 
 /** The players `dropUnusedScrapingOffsetsPipeline` runs on: those with an offset, active or paused. */
 export const HAS_SCRAPING_OFFSETS: Filter<StoredPlayer> = {
   $or: [{ 'scrapingOffsets.0': { $exists: true } }, { 'pausedScrapingOffsets.0': { $exists: true } }],
 };
 
-/** The players `deletePlayersWithoutEntries` deletes: none left after the pull, or never any. */
+/** The players the clean-up deletes: none left after the pull, or never any. */
 export const HAS_NO_HISCORE_ENTRIES: Filter<StoredPlayer> = {
   $or: [{ hiscoreEntries: { $exists: false } }, { hiscoreEntries: { $size: 0 } }],
 };

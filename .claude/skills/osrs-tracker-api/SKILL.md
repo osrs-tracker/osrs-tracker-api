@@ -37,9 +37,9 @@ review rules go in `## Review rules`.
   in `osrs-tracker-api.yaml`: change both together). New indexes go in `mongo.provider.ts`, the only place the API
   creates indexes (never per request); the ingester's, `MongoModule.forIngester()`, doesn't connect at startup (see The
   ingester), and its poll loop creates the ingester's own indexes (`ScrapeResultsService.ensureIndexes`, the player
-  count collections) once Mongo answers. `/healthy` only answers once bootstrap, including the Mongo connect, is done
-  (the metrics server starts listening then, which is what the `startupProbe` waits for); after that it stays liveness
-  only and never checks Mongo.
+  count collections and `playerHistoryWeekly`) once Mongo answers. `/healthy` only answers once bootstrap, including the
+  Mongo connect, is done (the metrics server starts listening then, which is what the `startupProbe` waits for); after
+  that it stays liveness only and never checks Mongo.
 - Collection names are constants in `common/mongo/collections.ts` (never a string literal); a service opens its
   collection once, in its constructor. The collections, their fields, writers and index owners are described in
   [`DATA-MODEL.md`](../../../DATA-MODEL.md): a new or changed index or stored field updates it in the same diff, and
@@ -254,9 +254,9 @@ ported; the hiscore and not-found writes, the slot guard and the player count up
   database must never empty the table. The IAM user allows Scan, PutItem and DeleteItem only (no BatchWriteItem).
 - The items refresh (`ItemsRefreshService`, hourly) and the hiscores clean-up (`CleanHiscoresService`, 00:00 UTC) are
   refresh-items' and clean-hiscores' writes, ported. Keep their guards: the items refresh never deletes more than
-  `MAX_REMOVED_ITEMS` items (a truncated Wiki response), and the clean-up's steps stay in order (drop offsets, pull old
-  entries, delete unused layouts, then players without entries) with the layouts' 1-day guard. Its "No hiscores scraped"
-  alert throws, so that run isn't stored as a success.
+  `MAX_REMOVED_ITEMS` items (a truncated Wiki response), and the clean-up's steps stay in order (drop offsets, copy one
+  old entry per week to `playerHistoryWeekly`, pull old entries, delete unused layouts, then players without entries)
+  with the layouts' 1-day guard. Its "No hiscores scraped" alert throws, so that run isn't stored as a success.
 - Metrics (`IngesterMetrics`): `ingester_job_last_success_timestamp_seconds{job}` after each completed job (`ingest`: a
   poll cycle without a failure, empty or not; a scheduled job: a run, and at startup its stored last success),
   `ingester_messages_total{type,result}`.

@@ -53,8 +53,8 @@ down. The ingester:
 It also runs scheduled jobs, each also at startup when its last success (stored in `jobRuns`) is overdue: every 15
 minutes the copy of who to scrape to DynamoDB, which the Lambdas read; every hour the item list from the
 [OSRS Wiki](https://prices.runescape.wiki/api/v2/osrs/mapping); and every night at 00:00 UTC the clean-up of hiscores
-older than 90 days, offsets not looked up for 180 days, unused layouts and players left without entries, alerting on
-Discord when no hiscores were scraped for 2 days.
+older than 90 days (it keeps one per player per week), offsets not looked up for 180 days, unused layouts and players
+left without entries, alerting on Discord when no hiscores were scraped for 2 days.
 
 It has no public port: `/healthy`, which reports whether the poll loop is still making progress, and `/metrics`
 (`ingester_job_last_success_timestamp_seconds`, `ingester_messages_total`) are on port 9090. Its settings are the
