@@ -14,8 +14,10 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
 - Player history no longer ends at 90 days. Before the nightly clean-up deletes the hiscores older than that, it now
   keeps one per player and offset per week in a new collection, `playerHistoryWeekly`, for as long as the player is
   kept. A copy that fails stops the clean-up before it deletes anything, and a player whose entries can't be read keeps
-  them. Nothing serves these entries yet (osrs-tracker/osrs-tracker-api#286); this comes first because a deleted day
-  can't be recovered.
+  them. `GET /players/:username/hiscores?resolution=weekly` serves these entries, newest first, with the same `limit`,
+  `skip` and shape as the daily ones; without the param the route answers as before. `trackedSince` in
+  `GET /players/:username` is now the oldest weekly entry when there is one, so it keeps showing where a player's
+  history starts instead of moving along with the 90 days.
 - A failed read is no longer cached: a 500 on a route that sets its `Cache-Control` up front (item search, browse and
   new items, the top gainers, the player sitemap and the stored player counts) kept that header, so a browser that asked
   during a MongoDB restart could keep the error for up to a day (`/items?letter=`). `ServerErrorFilter` replaces it with

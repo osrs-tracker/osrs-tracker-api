@@ -14,8 +14,15 @@ import {
 import { fetch } from 'undici';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT } from '../../common/agent/agent.provider';
-import { HISCORE_LAYOUTS_COLLECTION, PLAYERS_COLLECTION } from '../../common/mongo/collections';
+import {
+  HISCORE_LAYOUTS_COLLECTION,
+  PLAYER_HISTORY_WEEKLY_COLLECTION,
+  PLAYERS_COLLECTION,
+} from '../../common/mongo/collections';
 import { MONGODB_DATABASE } from '../../common/mongo/mongo.provider';
+import { weeklyEntryUpsert, PlayerHistoryWeek } from '../../ingester/clean-hiscores';
+import { DiscordAlerts } from '../../ingester/discord-alerts';
+import { ScrapeResultsService } from '../../ingester/scrape-results.service';
 import { useTestDatabase } from '../../testing/test-database';
 import { HiscoreLayoutsService } from './hiscore-layouts.service';
 import { JAGEX_HISCORES, JAGEX_HISCORES_PRESET } from './player.config';
@@ -87,6 +94,8 @@ let service: PlayersService;
 beforeEach(async () => {
   answerHiscores(1000);
   service = await createService();
+  const layouts = new HiscoreLayoutsService(database.db);
+  await new ScrapeResultsService(database.db, layouts, {} as DiscordAlerts).ensureIndexes(); // The weekly entries' index
   await database.db.collection<typeof layout>(HISCORE_LAYOUTS_COLLECTION).insertOne({ ...layout });
 });
 
@@ -262,15 +271,125 @@ describe('PlayersService reads on MongoDB', () => {
     ]);
   });
 
-  it('finds a player and the recent players through their indexes', async () => {
+  it('finds a player, its weekly entries and the recent players through their indexes', async () => {
     await players().insertOne(player('toxsick', { lastHiscoreFetch: new Date() }));
 
-    expect(await database.plansOf(() => service.getPlayer('toxsick', 0, true))).toEqual(['IXSCAN { username: 1 }']);
+    const playerAndWeeks = ['IXSCAN { username: 1 }', 'IXSCAN { username: 1, o: 1, w: -1 }'];
+    // Sorted: each reads the player and its weeks at once
+    expect((await database.plansOf(() => service.getPlayer('toxsick', 0, true))).toSorted()).toEqual(playerAndWeeks);
+    expect((await database.plansOf(() => service.getPlayerWeeklyHiscores('toxsick', 0, 1, 0))).toSorted()).toEqual(
+      playerAndWeeks,
+    );
     expect(await database.plansOf(() => service.getPlayerHiscores('toxsick', 0, 1, 0))).toEqual([
       'IXSCAN { username: 1 }',
     ]);
     expect(await database.plansOf(() => service.getLastFetchedPlayers(10))).toEqual([
       'IXSCAN { lastHiscoreFetch: -1 }',
     ]);
+  });
+});
+
+describe('PlayersService weekly history on MongoDB', () => {
+  const weekly = () => database.db.collection<PlayerHistoryWeek>(PLAYER_HISTORY_WEEKLY_COLLECTION);
+  /** Stores weekly entries as the clean job does. */
+  const storeWeeks = (username: string, entries: StoredHiscoreEntry[]) =>
+    weekly().bulkWrite(entries.map((stored) => weeklyEntryUpsert(username, stored)));
+
+  it("pages an offset's weekly entries newest first, in the shape of the daily ones", async () => {
+    await players().insertMany([
+      player('toxsick', { hiscoreEntries: [entry('2026-12-04T00:00:00Z', 99)] }),
+      player('zezima'),
+    ]);
+    await storeWeeks('toxsick', [
+      entry('2026-08-10T00:00:00Z', 20),
+      entry('2026-08-03T00:00:00Z', 10),
+      entry('2026-08-17T00:00:00Z', 30),
+      entry('2026-08-17T05:00:00Z', 5, 5),
+    ]);
+    await storeWeeks('zezima', [entry('2026-08-24T00:00:00Z', 7)]);
+
+    const page = async (offset: number, size: number, skip: number) =>
+      overallXp((await service.getPlayerWeeklyHiscores('toxsick', offset, size, skip))!);
+    expect(await page(0, 10, 0)).toEqual([30, 20, 10]);
+    expect(await page(0, 1, 1)).toEqual([20]);
+    expect(await page(0, 10, 3)).toEqual([]);
+    expect(await page(5, 10, 0)).toEqual([5]);
+    expect(await service.getPlayerWeeklyHiscores('toxsick', 0, 1, 0)).toEqual([
+      {
+        date: new Date('2026-08-17T00:00:00Z'),
+        scrapingOffset: 0,
+        skills: { [SkillEnum.Overall]: { rank: 1, level: 10, xp: 30 } },
+        activities: {},
+      },
+    ]);
+    expect(overallXp((await service.getPlayerHiscores('toxsick', 0, 10, 0))!)).toEqual([99]);
+  });
+
+  it('gives each entry its own values on a page that spans two layouts', async () => {
+    const names = { skills: [SkillEnum.Overall, SkillEnum.Attack], activities: [] };
+    const wider = createHiscoreLayout(names, new Date('2026-08-10'));
+    await database.db.collection<typeof wider>(HISCORE_LAYOUTS_COLLECTION).insertOne({ ...wider });
+    const withAttack = (date: string, xp: number, attackXp: number | null) =>
+      encodeHiscoreEntry(
+        {
+          date: new Date(date),
+          scrapingOffset: 0,
+          skills: {
+            [SkillEnum.Overall]: { rank: 1, level: 10, xp },
+            [SkillEnum.Attack]: attackXp === null ? null : { rank: 2, level: 1, xp: attackXp },
+          },
+          activities: {},
+        },
+        wider,
+      );
+    await players().insertOne(player('toxsick'));
+    await storeWeeks('toxsick', [
+      withAttack('2026-08-24T00:00:00Z', 40, 4),
+      withAttack('2026-08-17T00:00:00Z', 30, null),
+      withAttack('2026-08-10T00:00:00Z', 20, 2),
+      entry('2026-08-03T00:00:00Z', 10),
+    ]);
+
+    const entries = (await service.getPlayerWeeklyHiscores('toxsick', 0, 10, 0))!;
+    expect(overallXp(entries)).toEqual([40, 30, 20, 10]);
+    expect(entries.map(({ skills }) => skills[SkillEnum.Attack])).toEqual([
+      { rank: 2, level: 1, xp: 4 },
+      null,
+      { rank: 2, level: 1, xp: 2 },
+      undefined,
+    ]);
+  });
+
+  it("answers [] for a stored player without weekly entries, and null for one that isn't stored", async () => {
+    await players().insertOne(player('toxsick'));
+    await storeWeeks('deleted', [entry('2026-08-03T00:00:00Z', 10)]);
+
+    expect(await service.getPlayerWeeklyHiscores('toxsick', 0, 10, 0)).toEqual([]);
+    expect(await service.getPlayerWeeklyHiscores('deleted', 0, 10, 0)).toBeNull();
+  });
+
+  it("starts a player's history at the offset's oldest weekly entry, else at its oldest daily one", async () => {
+    const hiscoreEntries = [
+      entry('2026-12-04T05:00:00Z', 40, 5),
+      entry('2026-12-04T00:00:00Z', 30),
+      entry('2026-12-03T00:00:00Z', 20),
+    ];
+    // 'returned' has no daily entries left: they expired, or its next one is still to be scraped
+    await players().insertMany([
+      player('toxsick', { hiscoreEntries }),
+      player('returned'),
+      player('zezima', { hiscoreEntries }),
+    ]);
+    await storeWeeks('toxsick', [entry('2026-08-10T00:01:00Z', 2), entry('2026-08-04T00:01:00Z', 1)]);
+    await storeWeeks('returned', [entry('2026-07-06T00:01:00Z', 1)]);
+
+    const trackedSince = async (username: string, offset: number) =>
+      (await service.getPlayer(username, offset, true))!.trackedSince;
+    expect(await trackedSince('toxsick', 0)).toEqual(new Date('2026-08-04T00:01:00Z'));
+    expect(await trackedSince('toxsick', 5)).toEqual(new Date('2026-12-04T05:00:00Z'));
+    expect(await trackedSince('toxsick', 7)).toBeNull();
+    expect(await trackedSince('returned', 0)).toEqual(new Date('2026-07-06T00:01:00Z'));
+    expect(await trackedSince('zezima', 0)).toEqual(new Date('2026-12-03T00:00:00Z'));
+    expect(await service.getPlayer('nobody', 0, true)).toBeNull();
   });
 });

@@ -21,9 +21,10 @@ import { LRUCache } from 'lru-cache';
 import { Collection, Db } from 'mongodb';
 import { Agent, fetch } from 'undici';
 import { AGENT, USER_AGENT } from '../../common/agent/agent.provider';
-import { PLAYERS_COLLECTION } from '../../common/mongo/collections';
+import { PLAYER_HISTORY_WEEKLY_COLLECTION, PLAYERS_COLLECTION } from '../../common/mongo/collections';
 import { MONGODB_DATABASE } from '../../common/mongo/mongo.provider';
 import { Env } from '../../config/env';
+import { PlayerHistoryWeek } from '../../ingester/clean-hiscores';
 import { HiscoreLayoutsService } from './hiscore-layouts.service';
 import { JAGEX_HISCORES, NOT_FOUND_CACHE_MAX, NOT_FOUND_CACHE_TTL_MS } from './player.config';
 import { entriesForOffset, HISCORE_ENTRIES, PLAYER_PROJECTION } from './player-queries';
@@ -95,6 +96,11 @@ export class PlayersService {
   });
 
   private readonly collection: Collection<StoredPlayer>;
+  /**
+   * Read without a `hint`: the ingester creates its index, so on a new database the API can be up before it exists, and
+   * a hint on a missing index fails the query.
+   */
+  private readonly weekly: Collection<PlayerHistoryWeek>;
 
   constructor(
     @Inject(AGENT) private readonly agent: Agent,
@@ -104,6 +110,7 @@ export class PlayersService {
     resilience: ResilienceService,
   ) {
     this.collection = db.collection(PLAYERS_COLLECTION);
+    this.weekly = db.collection(PLAYER_HISTORY_WEEKLY_COLLECTION);
     this.hiscoresPolicy = resilience.preset(JAGEX_HISCORES);
     this.hiscoresBreaker = resilience.circuitBreaker(JAGEX_HISCORES);
   }
@@ -113,7 +120,11 @@ export class PlayersService {
     scrapingOffset: number,
     includeLatestHiscoreEntry: boolean,
   ): Promise<Player | null> {
-    const player = await this.collection.findOne<StoredPlayer>(
+    const oldestWeek = this.weekly.findOne(
+      { username, o: scrapingOffset },
+      { sort: { w: 1 }, projection: { _id: 0, d: 1 } },
+    );
+    const storedPlayer = this.collection.findOne<StoredPlayer>(
       { username: username },
       {
         hint: { username: 1 },
@@ -121,9 +132,9 @@ export class PlayersService {
           ...PLAYER_PROJECTION,
           pausedScrapingOffsets: 1, // Still tracked (they have a history), resumed by the next successful refresh
           ...(includeLatestHiscoreEntry ? { hiscoreEntries: { $elemMatch: { o: scrapingOffset } } } : {}),
-          // Date of the oldest stored entry for this offset (entries are stored newest first). The ingester's
-          // clean job removes entries older than MAX_AGE_IN_DAYS, so this is where the history starts, not when tracking
-          // started.
+          // Date of the oldest daily entry for this offset (entries are stored newest first), replaced below by the
+          // oldest weekly one: the ingester's clean job moves entries older than MAX_AGE_IN_DAYS there, one per week.
+          // This is where the history starts, which can be later than when tracking started.
           trackedSince: {
             $ifNull: [
               { $getField: { field: 'd', input: { $last: entriesForOffset(HISCORE_ENTRIES, scrapingOffset) } } },
@@ -134,9 +145,11 @@ export class PlayersService {
       },
     );
 
+    const [player, week] = await Promise.all([storedPlayer, oldestWeek]);
     if (!player) return null;
 
-    const { hiscoreEntries, ...rest } = player;
+    const { hiscoreEntries, ...fields } = player;
+    const rest = { ...fields, trackedSince: week?.d ?? fields.trackedSince };
     // The newest entry for an offset is always stored in full, so it decodes on its own
     return includeLatestHiscoreEntry
       ? { ...rest, hiscoreEntries: await this.layouts.decode(hiscoreEntries ?? []) }
@@ -176,6 +189,31 @@ export class PlayersService {
     if (!player?.hiscoreEntries) return null;
 
     return (await this.layouts.decode(player.hiscoreEntries)).slice(skip);
+  }
+
+  /**
+   * A page of the weekly entries from before the daily ones (`playerHistoryWeekly`), newest first; `null` for a player
+   * that isn't stored.
+   */
+  async getPlayerWeeklyHiscores(
+    username: string,
+    scrapingOffset: number,
+    size: number,
+    skip: number,
+  ): Promise<HiscoreEntry[] | null> {
+    const [player, weeks] = await Promise.all([
+      // Only whether it's stored, answered from the index alone
+      this.collection.findOne({ username }, { hint: { username: 1 }, projection: { _id: 0, username: 1 } }),
+      this.weekly
+        .find({ username, o: scrapingOffset }, { projection: { _id: 0, username: 0, w: 0 } })
+        .sort({ w: -1 })
+        .skip(skip)
+        .limit(size)
+        .toArray(),
+    ]);
+
+    // Each weekly entry is stored in full, so a page decodes without the newer ones
+    return player && this.layouts.decode(weeks);
   }
 
   /**

@@ -20,6 +20,7 @@ import { Request, Response } from 'express';
 import { isBotRequest } from '../../common/bot/is-bot-request';
 import { CACHE_CONTROL } from '../../common/http/cache-control';
 import { ParseIntRangeOptions, ParseIntRangePipe } from '../../common/pipes/parse-int-range.pipe';
+import { ParseHiscoreResolutionPipe, type HiscoreResolution } from './parse-hiscore-resolution.pipe';
 import { ParseScrapingOffsetPipe } from './parse-scraping-offset.pipe';
 import { ParseUsernamePipe } from './parse-username.pipe';
 import { needsRefresh, playerMaxAgeSeconds } from './player.policy';
@@ -27,7 +28,7 @@ import { ParsePlayerListQueryPipe, type PlayerListQuery } from './parse-player-l
 import { PlayersService } from './players.service';
 
 const LIMIT: ParseIntRangeOptions = { min: 1, max: 100, default: 7 };
-// A cap far above a player's entries per offset (the clean job keeps 90 days), and within the 32 bits `$slice` takes
+// A cap far above a player's entries per offset (90 daily, 52 weekly a year), and within the 32 bits `$slice` takes
 const SKIP: ParseIntRangeOptions = { min: 0, max: 10_000, default: 0 };
 
 @Controller('players')
@@ -72,7 +73,8 @@ export class PlayersController {
    * An unknown player is a live preview from the hiscores, not stored (`scrapingOffsets: []`, `trackedSince: null`);
    * 404 when not on the hiscores (or with `preview=false`, which skips the preview), 503 when they can't be reached;
    * all three `REVALIDATE`. `includeLatestHiscoreEntry` adds `hiscoreEntries` with the newest entry for `scrapingOffset`
-   * (empty when there is none). 400 for an invalid username or param.
+   * (empty when there is none). `trackedSince` counts the weekly entries of `GET :username/hiscores` too.
+   * 400 for an invalid username or param.
    */
   @Get(':username')
   async getByUsername(
@@ -171,8 +173,13 @@ export class PlayersController {
 
   /**
    * A page (`limit` 1 to 100, default 7; `skip`) of the player's hiscore entries for `scrapingOffset`, newest first; an
-   * empty body for a player that isn't stored. 400 for an invalid username or
-   * param. `REVALIDATE` on every response.
+   * empty body for a player that isn't stored. 400 for an invalid username or param. `REVALIDATE` on every response.
+   *
+   * `resolution` picks the history: `daily` (the default), the entries of the last 90 days, or `weekly`, one entry per
+   * week from before those, in the same shape (`[]` when the player has none yet). Weekly entries are older than every
+   * daily one, so they can be appended to them, except between the nightly clean job's copy and its delete: usually
+   * moments, but until its next full run when it stops in between. Then the days about to be deleted are in both, so a
+   * client that joins the two skips the weekly entries that aren't older than its oldest daily one.
    */
   @Get(':username/hiscores')
   @Header('Cache-Control', CACHE_CONTROL.REVALIDATE)
@@ -181,7 +188,12 @@ export class PlayersController {
     @Query('scrapingOffset', new ParseScrapingOffsetPipe()) scrapingOffset: number,
     @Query('limit', new ParseIntRangePipe(LIMIT)) limit: number,
     @Query('skip', new ParseIntRangePipe(SKIP)) skip: number,
+    @Query('resolution', new ParseHiscoreResolutionPipe()) resolution: HiscoreResolution,
   ) {
+    if (resolution === 'weekly') {
+      return this.playersService.getPlayerWeeklyHiscores(username, scrapingOffset, limit, skip);
+    }
+
     return this.playersService.getPlayerHiscores(username, scrapingOffset, limit, skip);
   }
 }

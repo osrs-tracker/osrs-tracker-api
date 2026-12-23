@@ -177,6 +177,31 @@ const CASES: Record<string, Case[]> = {
       status: 200,
       cacheControl: CACHE_CONTROL.REVALIDATE,
     },
+    {
+      name: 'weekly',
+      url: '/players/toxsick/hiscores?resolution=weekly',
+      docs: [storedEntry],
+      status: 200,
+      cacheControl: CACHE_CONTROL.REVALIDATE,
+    },
+    {
+      name: 'weekly, not stored',
+      url: '/players/toxsick/hiscores?resolution=weekly',
+      status: 200,
+      cacheControl: CACHE_CONTROL.REVALIDATE,
+    },
+    {
+      name: 'invalid resolution',
+      url: '/players/toxsick/hiscores?resolution=monthly',
+      status: 400,
+      cacheControl: CACHE_CONTROL.REVALIDATE,
+    },
+    {
+      name: 'repeated resolution',
+      url: '/players/toxsick/hiscores?resolution=daily&resolution=weekly',
+      status: 400,
+      cacheControl: CACHE_CONTROL.REVALIDATE,
+    },
   ],
   '/sitemap/players': [
     {
@@ -275,6 +300,7 @@ const cursor = (docs: object[]) => {
   };
   const self = {
     sort: () => self,
+    skip: () => self,
     limit: () => self,
     toArray: () => read(docs),
     next: () => read(docs[0] ?? null),
