@@ -5,6 +5,14 @@ set -u
 # Plain output: the logs are read by Claude, not a terminal
 export NO_COLOR=1 FORCE_COLOR=0
 
+# A worktree uses the main checkout's node_modules, in a parent folder, but that one can be missing too
+main_modules=
+[[ $PWD == */.claude/worktrees/* ]] && main_modules=../../../node_modules
+if [[ ! -d node_modules && ! -d $main_modules ]]; then
+  echo 'npm ci'
+  npm ci --no-audit --no-fund >/dev/null || exit 1
+fi
+
 names=(prettier lint knip jscpd types build test)
 commands=(
   'npm run prettier:ci'
@@ -18,6 +26,13 @@ commands=(
   'npm run build'
   'npm test'
 )
+# A system binary, not an npm package: where it isn't installed, only CI runs it
+if command -v shellcheck >/dev/null; then
+  names+=(shellcheck)
+  commands+=('shellcheck .claude/hooks/*.sh .claude/skills/*/*.sh')
+else
+  echo 'skipped shellcheck: not installed, so only CI runs it'
+fi
 
 # Kept when a check fails, so its full log can be read further
 out=$(mktemp -d -t verify.XXXXXX)

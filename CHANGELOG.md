@@ -3,6 +3,20 @@
 Every change to the API, tooling included, newest day first. Claude Code sessions read this as the repo's history, so
 housekeeping is logged too. Doc-only changes and routine dependency bumps aren't: version control holds those.
 
+## 2026-12-23
+
+- CI no longer keeps running for a pull request's older push: a newer push cancels the older run. Every job also has a
+  time limit (5 to 30 minutes), where a hung one could run for GitHub's default of 6 hours. Pushes to `main` still all
+  finish.
+- Claude Code's pre-push hook no longer blocks a push to another repo made from a session in this one
+  (`git -C <path> push`). It ran this repo's npm scripts there, which don't exist, and reported that as a lint failure.
+  It now hands over to the other repo's own hook, as osrs-tracker-web's does, and leaves a repo without one alone.
+- CI and `verify.sh` run ShellCheck on the shell scripts (Claude Code's hooks and skill scripts), as osrs-tracker-web
+  does. Without any `node_modules` (a fresh clone, or a worktree whose main checkout has none), `verify.sh` runs
+  `npm ci` first.
+- The pre-push hook also checks a `git push` followed directly by `;`, `&`, `|` or `)`, such as `git push; …`, which it
+  skipped.
+
 ## 2026-12-12
 
 - Dependency updates: one top-level `minimatch` override, `^11.0.10`, replaces the one on

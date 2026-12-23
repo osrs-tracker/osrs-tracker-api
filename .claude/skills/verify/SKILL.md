@@ -1,8 +1,8 @@
 ---
 name: verify
 description:
-  Runs osrs-tracker-api's verify checks (prettier, lint, knip, jscpd, type check, build, tests) and reports each one's
-  result. Use right before a commit, and whenever asked to verify the repo.
+  Runs osrs-tracker-api's verify checks (prettier, lint, knip, jscpd, type check, build, tests, ShellCheck) and reports
+  each one's result. Use right before a commit, and whenever asked to verify the repo.
 ---
 
 # verify
@@ -30,6 +30,9 @@ log with `rg -n` and read that range, rather than rerunning the check.
    outside the specs shows in both.
 6. `npm run build`
 7. `npm test` (Vitest doesn't type-check)
+8. `shellcheck` on `.claude/hooks/*.sh` and `.claude/skills/*/*.sh`, skipped where it isn't installed (CI runs it)
+
+It runs `npm ci` first when there is no `node_modules`: not in the checkout, nor, for a worktree, in the main checkout.
 
 Report each check's result (passed or failed), with the relevant output for a failure. Then fix every failure in one
 round (`npm run lint` and `npm run prettier` fix what they can; fix the rest by hand) and run the script again. Don't
