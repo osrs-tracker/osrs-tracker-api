@@ -10,6 +10,11 @@ on:
   pull_request:
     branches: ['main']
 
+# A newer push to a pull request cancels its older run. Pushes to main each get their own group, so they all finish
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 # Read-only unless a job asks for more: build and test run code from every installed package, so they get a token that
 # can't push or approve pull requests, whatever the repository's default is
 permissions:
@@ -22,6 +27,7 @@ jobs:
   # image.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       checks: read
@@ -82,6 +88,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,6 +102,8 @@ jobs:
       # Copy-pasted code in src/ (.jscpd.json): fails when more than 1% of the lines are duplicated, the specs and
       # fixtures left out
       - run: npm run jscpd
+      # Claude Code's hooks and skill scripts. ShellCheck comes with GitHub's Ubuntu runners
+      - run: shellcheck .claude/hooks/*.sh .claude/skills/*/*.sh
       # Local links and #anchors in the Markdown, here because lint also runs for docs-only pushes. --hidden includes
       # .claude/; a glob input doesn't skip .gitignore'd paths, so node_modules is excluded by hand. --offline skips
       # external URLs, which would make CI flaky.
@@ -113,6 +122,7 @@ jobs:
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
 
@@ -137,6 +147,7 @@ jobs:
     # `!cancelled()` runs it when `changes` itself fails, so a broken check can't skip the build
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -160,6 +171,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
