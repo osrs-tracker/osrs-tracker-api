@@ -19,10 +19,10 @@ const CUTOFF = new Date('2026-07-16T00:00:00Z');
 
 const LAYOUT = createHiscoreLayout({ skills: [SkillEnum.Overall, SkillEnum.Attack], activities: ['Zulrah'] }, NOW);
 
-/** As stored, newest first: the two old ones hold bare ranks, whose xp and score are the newest entry's */
+/** One expiring entry, stored in full */
 const ENTRIES: StoredHiscoreEntry[] = [
   {
-    d: new Date('2026-07-16T00:00:20Z'),
+    d: new Date('2026-07-15T00:00:20Z'),
     o: 0,
     l: LAYOUT._id,
     s: [
@@ -31,12 +31,10 @@ const ENTRIES: StoredHiscoreEntry[] = [
     ],
     a: [[7, 60]],
   },
-  { d: new Date('2026-07-15T00:00:20Z'), o: 0, l: LAYOUT._id, s: [[19, 50, 4900], 18], a: [17] },
-  { d: new Date('2026-07-14T00:00:20Z'), o: 0, l: LAYOUT._id, s: [[29, 50, 4800], 28], a: [0] },
 ];
 
-/** A service on fake collections, where a player was scraped in the last 2 days when `scraped`. */
-function setup({ scraped = true, entries = ENTRIES } = {}) {
+/** A service on fake collections, for the order of its steps: `clean-hiscores.service.int.spec.ts` covers what they do. */
+function setup() {
   const players = {
     aggregate: vi.fn(() => ({ toArray: async () => [{ username: 'zezima', dropped: [3] }] })),
     updateMany: vi.fn(async () => ({ modifiedCount: 1 })),
@@ -45,11 +43,11 @@ function setup({ scraped = true, entries = ENTRIES } = {}) {
       // Read again after the deletes: zezima is still there, without offset 3
       toArray: async () => [{ username: filter === HAS_NO_HISCORE_ENTRIES ? 'gone' : 'zezima' }],
       async *[Symbol.asyncIterator]() {
-        yield { username: 'zezima', hiscoreEntries: entries };
+        yield { username: 'zezima', hiscoreEntries: ENTRIES };
       },
     })),
     deleteMany: vi.fn(async () => ({ deletedCount: 1 })),
-    findOne: vi.fn(async () => (scraped ? { _id: 'id' } : null)),
+    findOne: vi.fn(async () => ({ _id: 'id' })),
   };
   const weekly = {
     bulkWrite: vi.fn(async () => ({ upsertedCount: 1 })),
@@ -109,50 +107,6 @@ describe('CleanHiscoresService', () => {
     expect(alerts.sendText).not.toHaveBeenCalled();
   });
 
-  it("keeps the week's oldest expiring entry in full, with the xp and score its bare values stood for", async () => {
-    const { service, players, weekly } = setup();
-    await service.clean(new AbortController().signal);
-
-    expect(players.find.mock.calls).toContainEqual([{ 'hiscoreEntries.d': { $lt: CUTOFF } }, expect.anything()]);
-    const { d, o, l } = ENTRIES[2];
-    expect(weekly.bulkWrite).toHaveBeenCalledExactlyOnceWith([
-      {
-        updateOne: {
-          filter: { username: 'zezima', o, w: new Date('2026-07-13T00:00:00Z') },
-          update: {
-            $setOnInsert: {
-              d,
-              l,
-              s: [
-                [29, 50, 4800],
-                [28, 4000],
-              ],
-              a: [[null, 60]],
-            },
-          },
-          upsert: true,
-        },
-      },
-    ]);
-  });
-
-  it('pulls nothing when the weekly copy fails', async () => {
-    const { service, players, weekly } = setup();
-    weekly.bulkWrite.mockRejectedValueOnce(new Error('Mongo is down'));
-    await expect(service.clean(new AbortController().signal)).rejects.toThrow('Mongo is down');
-    expect(players.updateMany).toHaveBeenCalledOnce(); // only the unused offsets
-    expect(players.deleteMany).not.toHaveBeenCalled();
-  });
-
-  it('leaves the old entries of a player it can not read, cleans the rest, then fails the run', async () => {
-    const { service, players, weekly } = setup({ entries: ENTRIES.slice(1) }); // bare values without a newer entry
-    await expect(service.clean(new AbortController().signal)).rejects.toThrow("Couldn't read the hiscores of zezima");
-
-    expect(weekly.bulkWrite).not.toHaveBeenCalled();
-    expect((players.updateMany.mock.calls as unknown[][])[1][0]).toEqual({ username: { $nin: ['zezima'] } });
-    expect(players.deleteMany).toHaveBeenCalledOnce();
-  });
-
   it('deletes the weekly entries of dropped offsets and deleted players, after those themselves', async () => {
     const { service, players, weekly } = setup();
     await service.clean(new AbortController().signal);
@@ -164,16 +118,6 @@ describe('CleanHiscoresService', () => {
     const [dropped, deleted] = weekly.deleteMany.mock.invocationCallOrder;
     expect(dropped).toBeGreaterThan(players.updateMany.mock.invocationCallOrder[0]);
     expect(deleted).toBeGreaterThan(players.deleteMany.mock.invocationCallOrder[0]);
-  });
-
-  it('alerts, then fails the run, when nothing was scraped in 2 days', async () => {
-    const { service, players, alerts } = setup({ scraped: false });
-    const message = 'No hiscores were scraped in the last 2 days.';
-    await expect(service.clean(new AbortController().signal)).rejects.toThrow(message);
-
-    expect(alerts.sendText).toHaveBeenCalledExactlyOnceWith('No hiscores scraped', message);
-    // the clean-ups ran first
-    expect(players.deleteMany).toHaveBeenCalledOnce();
   });
 
   it('stops before the next step once the shutdown aborts', async () => {

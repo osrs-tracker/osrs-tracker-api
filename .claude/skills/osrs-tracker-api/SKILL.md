@@ -82,12 +82,13 @@ review rules go in `## Review rules`.
   `execute()`'s `signal` gives its slot or queue place back and isn't counted; abort without a reason, since the
   outgoing log writes any error but an `AbortError` as `error` (a cancelled request is a `warn` line, `aborted: true`).
   `common/resilience/resilience-events.ts` logs breaker changes and (throttled) rejections, and serves the
-  `resilience_*` metrics on `/metrics`. The package is young: keep it pinned exactly and read its release notes on every
-  bump, and revisit the choice when 0.1 ships or after six months without a release (0.0.2 was 2026-10-08). Not used on
-  purpose: no `@Retry`/`@Timeout`/`@CircuitBreaker` on controllers (GETs are cheap Mongo reads, `POST …/lookup` isn't
-  idempotent and its Jagex calls are covered), no `retry` on Jagex (visitor latency; process-players retries), no
-  `OutboundRateLimitPolicy` (the bulkhead caps Jagex load per pod), nothing on the news feed (one URL, cached and served
-  stale on failure by `lru-cache`).
+  `resilience_*` metrics on `/metrics`. Keep the package pinned exactly: we rely on run-time details its types don't
+  show (`CircuitBreakerPolicy.state`, the half-open probe, cancelled calls not counted), so on every bump read the
+  release notes and the source difference (`npm pack` both versions). Revisit the choice at 2.0, or after six months
+  without a release (1.0.0 was 2026-12-04). Not used on purpose: no `@Retry`/`@Timeout`/`@CircuitBreaker` on controllers
+  (GETs are cheap Mongo reads, `POST …/lookup` isn't idempotent and its Jagex calls are covered), no `retry` on Jagex
+  (visitor latency; process-players retries), no `OutboundRateLimitPolicy` (the bulkhead caps Jagex load per pod),
+  nothing on the news feed (one URL, cached and served stale on failure by `lru-cache`).
 - TypeScript 6 only loads the `@types` packages listed in `tsconfig.json`'s `types` (`node`); add one there when its
   globals are needed. It resolves packages through `exports`, so a package that lists `types` after `require` gets its
   CJS typings (`@osrs-tracker/models` before 0.10.1).
@@ -361,7 +362,6 @@ fails. `npm test` runs once (CI's `test` job), `npm run test:watch` watches. `vi
     `ScrapeResultsService.ensureIndexes`. `plansOf(run)` returns the scans of the queries `run` sent.
   - Safety: the address comes only from that setup. Never connect a spec to another one, and never read `.env`,
     `MONGODB_URI` or `OSRS_TRACKER_MONGO_URI` in it: those are production.
-- Not covered against a real database: the hiscores clean-up (`clean-hiscores*.ts`).
 - In a worktree, `vitest.config.mjs` only picks up that checkout's `src/`, not other worktrees'. It counts as source in
   CI's `changes` job, like `src/`, so changing it runs build and test.
 
