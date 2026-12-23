@@ -67,8 +67,9 @@ export class PlayersController {
    * Read-only: never refreshes or stores the player (the browser's `POST .../lookup` does). The username is matched
    * like Jagex does: case-insensitive, `_` and `-` as spaces, leading and trailing ones ignored.
    *
-   * A stored player as stored (stale or not), with `trackedSince` (its oldest entry for `scrapingOffset`, or `null`)
-   * and a `max-age` of the time left until it may be refreshed (0 to `PLAYER_MAX_AGE_SECONDS`, `playerMaxAgeSeconds`).
+   * A stored player as stored (stale or not), with `trackedSince` (its oldest entry for `scrapingOffset`, or `null`),
+   * `hiscoreNotFoundSince` only while the scrapes don't find it on the hiscores (paused or not), and a `max-age` of the
+   * time left until it may be refreshed (0 to `PLAYER_MAX_AGE_SECONDS`, `playerMaxAgeSeconds`).
    * An unknown player is a live preview from the hiscores, not stored (`scrapingOffsets: []`, `trackedSince: null`);
    * 404 when not on the hiscores (or with `preview=false`, which skips the preview), 503 when they can't be reached;
    * all three `REVALIDATE`. `includeLatestHiscoreEntry` adds `hiscoreEntries` with the newest entry for `scrapingOffset`
@@ -107,8 +108,9 @@ export class PlayersController {
    * Records a visitor's lookup; 204 for a bot, which looks up and records nothing. Returns the player, refreshed (or
    * started to track) first when unknown, not tracked for `scrapingOffset` yet or stale (then `PLAYER_REFRESHED`). A
    * stored player that couldn't be refreshed comes back with `refreshFailed: true` and `PLAYER_REFRESH_FAILED`. 404
-   * when not on the hiscores, 503 (`REVALIDATE`) when they can't be reached for a player that isn't stored, 400 for an
-   * invalid username or param. Username and `includeLatestHiscoreEntry` as for `GET :username`.
+   * when a refresh doesn't find it on the hiscores (stored or not), 503 (`REVALIDATE`) when they can't be reached for a
+   * player that isn't stored, 400 for an invalid username or param. Username and `includeLatestHiscoreEntry` as for
+   * `GET :username`.
    */
   @Post(':username/lookup')
   @HttpCode(HttpStatus.OK)

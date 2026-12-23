@@ -120,6 +120,7 @@ export class PlayersService {
         projection: {
           ...PLAYER_PROJECTION,
           pausedScrapingOffsets: 1, // Still tracked (they have a history), resumed by the next successful refresh
+          hiscoreNotFoundSince: 1, // For the web's page of a player who left the hiscores
           ...(includeLatestHiscoreEntry ? { hiscoreEntries: { $elemMatch: { o: scrapingOffset } } } : {}),
           // Date of the oldest stored entry for this offset (entries are stored newest first). The ingester's
           // clean job removes entries older than MAX_AGE_IN_DAYS, so this is where the history starts, not when tracking
