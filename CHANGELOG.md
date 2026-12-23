@@ -14,6 +14,13 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
   After a failure it now receives one message at a time until the queue is empty.
 - News: a post whose title or text looks like a number or boolean (`2007`) stays text instead of being stored and served
   as a number, and a post without a readable date is left out instead of being stored as 1970.
+- News: a post Jagex retitled shows once in `/news/archive`. Its link comes from its title, so each edit was stored as
+  another post ("Christmas 2026 and Native Mobile GE Notifications" had four). A feed refresh now marks the stored posts
+  that a post in the feed replaced with `replacedBy` (same date and image, gone from the feed), and the archive leaves
+  them out. Nothing is deleted, and the three Christmas copies are marked by the first refresh after the deploy, while
+  the post is still in the feed.
+- News: numeric entities in the feed are decoded, so a teaser reads "We’re" instead of "We&#8217;re". The posts still in
+  the feed are corrected by the next refresh.
 - `GET /news/image` answers 400 for a repeated `url`, like the other params. The two were joined into one URL, which
   also got around the 512-character limit; the request still only went to Jagex's CDN.
 - The limit of 50 requests in flight now counts per client IP, as intended. Without a `sourceCriterion` Traefik counts

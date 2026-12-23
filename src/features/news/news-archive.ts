@@ -1,5 +1,5 @@
 import { Filter, Sort } from 'mongodb';
-import type { StoredNewsItem } from '@osrs-tracker/models';
+import { NewsDocument } from './news-feed';
 
 /** Where a page of `GET /news/archive` ends: the last post it returned. The next page starts after it. */
 export interface NewsArchiveCursor {
@@ -37,9 +37,10 @@ export function decodeNewsCursor(value: string): NewsArchiveCursor | undefined {
   return { pubDate, link };
 }
 
-/** The posts after `cursor` in `NEWS_ARCHIVE_SORT` order, in `category` when given. */
-export function buildNewsArchiveFilter(cursor?: NewsArchiveCursor, category?: string): Filter<StoredNewsItem> {
+/** The posts Jagex hasn't replaced (`buildFeedWrites`) after `cursor` in `NEWS_ARCHIVE_SORT` order, in `category` when given. */
+export function buildNewsArchiveFilter(cursor?: NewsArchiveCursor, category?: string): Filter<NewsDocument> {
   return {
+    replacedBy: { $exists: false },
     ...(category !== undefined && { category }),
     ...(cursor && {
       $or: [{ pubDate: { $lt: cursor.pubDate } }, { pubDate: cursor.pubDate, link: { $lt: cursor.link } }],
