@@ -29,7 +29,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: osrs-tracker-api
-          image: freekmencke/osrs-tracker-api@sha256:07da66bffc241f2dcb07282bfc3b0a24b8d31ab732bfd177df0315d16d54133e
+          image: freekmencke/osrs-tracker-api@sha256:802247ebbbe72b659018c61458e76f537422317677835eeb26c68546b22852d9
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
@@ -120,7 +120,7 @@ spec:
       containers:
         - name: osrs-tracker-ingester
           # The same digest as osrs-tracker-api's: CD's deploy commit updates both
-          image: freekmencke/osrs-tracker-api@sha256:07da66bffc241f2dcb07282bfc3b0a24b8d31ab732bfd177df0315d16d54133e
+          image: freekmencke/osrs-tracker-api@sha256:802247ebbbe72b659018c61458e76f537422317677835eeb26c68546b22852d9
           imagePullPolicy: IfNotPresent
           command: [node, ingest]
           envFrom:

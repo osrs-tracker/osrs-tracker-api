@@ -131,6 +131,7 @@ export class PlayersService {
         projection: {
           ...PLAYER_PROJECTION,
           pausedScrapingOffsets: 1, // Still tracked (they have a history), resumed by the next successful refresh
+          hiscoreNotFoundSince: 1, // For the web's page of a player who left the hiscores
           ...(includeLatestHiscoreEntry ? { hiscoreEntries: { $elemMatch: { o: scrapingOffset } } } : {}),
           // Date of the oldest daily entry for this offset (entries are stored newest first), replaced below by the
           // oldest weekly one: the ingester's clean job moves entries older than MAX_AGE_IN_DAYS there, one per week.

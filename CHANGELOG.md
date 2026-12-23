@@ -18,6 +18,10 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
   `skip` and shape as the daily ones; without the param the route answers as before. `trackedSince` in
   `GET /players/:username` is now the oldest weekly entry when there is one, so it keeps showing where a player's
   history starts instead of moving along with the 90 days.
+- `GET /players/:username` returns `hiscoreNotFoundSince` for a stored player whose scrapes don't find them on the
+  hiscores (renamed, banned or unranked): the date of the first scrape that didn't. The web app needs it for its page
+  about players who left the hiscores. Other players don't have the field. `POST /players/:username/lookup` returns it
+  too when it answers with the stored player as is, but still answers 404 when its own refresh doesn't find the player.
 - A failed read is no longer cached: a 500 on a route that sets its `Cache-Control` up front (item search, browse and
   new items, the top gainers, the player sitemap and the stored player counts) kept that header, so a browser that asked
   during a MongoDB restart could keep the error for up to a day (`/items?letter=`). `ServerErrorFilter` replaces it with
@@ -45,8 +49,12 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
   cluster's version (8.0.38, `mongodb-memory-server-core`) and never connects to another one. Until now they were only
   checked as built, which can't show what MongoDB does with them. Covered: applying hiscores and player counts, player
   refreshes and lookups, the news feed's retitled posts and archive paging, item browse, the items refresh, the
-  subscriptions query, and which index the hot reads use. The hiscores clean-up isn't yet. The binary is downloaded once
-  (100 MB) and cached in CI; `npm test -- --project unit` runs the other specs without it.
+  subscriptions query, the nightly hiscores clean-up (every step that deletes data), and which index the hot reads use.
+  The binary is downloaded once (100 MB) and cached in CI; `npm test -- --project unit` runs the other specs without it.
+- `@nestjs/resilience` 0.0.3 to 1.0.0, still pinned exactly. Nothing we use behaves differently: the policies, their
+  errors and their events are the same code, so the hiscores circuit breaker, the queue limits, the MongoDB connect
+  retry and the `resilience_*` metrics stay as they were. Its fixes are for presets with undefined fields or that share
+  a named breaker or bulkhead, which ours don't.
 - The API's and the ingester's pods no longer get a Kubernetes API token, which neither uses, and run with the container
   runtime's default seccomp profile.
 - Specs for the ingester's poll loop (nothing received while MongoDB is down, nothing deleted before its write or past a

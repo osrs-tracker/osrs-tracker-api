@@ -206,6 +206,19 @@ describe('PlayersService reads on MongoDB', () => {
     expect(overallXp((await service.getPlayerHiscores('toxsick', 0, 5, 2))!)).toEqual([10]);
   });
 
+  it('returns since when a player is off the hiscores, paused or not, and nothing for the others', async () => {
+    const hiscoreNotFoundSince = new Date('2026-12-01T00:00:30Z');
+    await players().insertMany([
+      player('still scraped', { scrapingOffsets: [0], hiscoreNotFoundSince, hiscoreNotFoundCount: 2 }),
+      player('paused', { pausedScrapingOffsets: [0], hiscoreNotFoundSince, hiscoreNotFoundCount: 8 }),
+      player('found', { scrapingOffsets: [0] }),
+    ]);
+
+    expect(await service.getPlayer('still scraped', 0, false)).toMatchObject({ hiscoreNotFoundSince });
+    expect(await service.getPlayer('paused', 0, true)).toMatchObject({ hiscoreNotFoundSince });
+    expect(await service.getPlayer('found', 0, false)).not.toHaveProperty('hiscoreNotFoundSince');
+  });
+
   it('lists the latest lookups first, each with the newest entry of the offset asked for', async () => {
     const hiscoreEntries = [entry('2026-12-04T05:00:00Z', 40, 5), entry('2026-12-04T00:00:00Z', 30)];
     await players().insertMany([
