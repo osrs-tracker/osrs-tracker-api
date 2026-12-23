@@ -1,6 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { BulkheadFullError, CircuitOpenError, ResiliencePolicy, ResilienceService } from '@nestjs/resilience';
+import {
+  BulkheadFullError,
+  CircuitBreakerPolicy,
+  CircuitOpenError,
+  ResiliencePolicy,
+  ResilienceService,
+} from '@nestjs/resilience';
 import { getHiscore, HiscoreResult } from '@osrs-tracker/hiscores';
 import {
   encodeHiscoreEntry,
@@ -69,6 +75,8 @@ export class PlayersService {
    * stops asking while Jagex is down (`JAGEX_HISCORES_PRESET`).
    */
   private readonly hiscoresPolicy: ResiliencePolicy;
+  /** `hiscoresPolicy`'s breaker, read to ask the normal table alone while it lets only a probe through. */
+  private readonly hiscoresBreaker: CircuitBreakerPolicy;
   /** Hiscore lookups in flight by username, shared by concurrent previews and refreshes of one name. */
   private readonly pendingLookups = new Map<string, Promise<PlayerStatusAndType>>();
   /** Names recently not on the hiscores, so repeated previews (crawlers, SSR) don't ask Jagex again. */
@@ -97,6 +105,7 @@ export class PlayersService {
   ) {
     this.collection = db.collection(PLAYERS_COLLECTION);
     this.hiscoresPolicy = resilience.preset(JAGEX_HISCORES);
+    this.hiscoresBreaker = resilience.circuitBreaker(JAGEX_HISCORES);
   }
 
   async getPlayer(
@@ -334,21 +343,35 @@ export class PlayersService {
   }
 
   /**
-   * Determines the player's type and status from the five hiscore tables: the normal table first, which settles
-   * `notFound` and `failed` in one request, then the three ironman tables and Hardcore Worlds'. Fails when any table
-   * couldn't be reached, since a missing table would otherwise look like the player not being on it and change their
-   * type.
+   * Determines the player's type and status from the five hiscore tables, asked at once: the normal table, the three
+   * ironman tables and Hardcore Worlds'. The normal table alone settles `notFound` and `failed`, without waiting for the
+   * others, which are then cancelled. Fails when any table couldn't be reached, since a missing table would otherwise
+   * look like the player not being on it and change their type.
    */
   private async fetchPlayerStatusAndType(username: string): Promise<PlayerStatusAndType> {
-    const normalResult = await this.getHiscore(username, PlayerType.Normal);
-    if (normalResult.status !== 'found') return { status: normalResult.status };
+    const normalRequest = this.getHiscore(username, PlayerType.Normal);
+    if (this.hiscoresBreaker.state !== 'closed') {
+      // After an outage the breaker lets one request through as a probe and refuses the rest until it answers: asking
+      // all five at once would fail this lookup even with Jagex back up
+      const probe = await normalRequest;
+      if (probe.status !== 'found') return { status: probe.status };
+    }
 
-    const results = await Promise.all([
-      this.getHiscore(username, PlayerType.Ironman),
-      this.getHiscore(username, PlayerType.Ultimate),
-      this.getHiscore(username, PlayerType.Hardcore),
-      this.getHiscore(username, PlayerType.HardcoreMain),
-    ]);
+    const cancellation = new AbortController();
+    const otherRequests = Promise.all(
+      [PlayerType.Ironman, PlayerType.Ultimate, PlayerType.Hardcore, PlayerType.HardcoreMain].map((type) =>
+        this.getHiscore(username, type, cancellation.signal),
+      ),
+    );
+    otherRequests.catch(() => undefined); // Handled below, unless the normal table settles the lookup first
+
+    const normalResult = await normalRequest;
+    if (normalResult.status !== 'found') {
+      cancellation.abort(); // Frees their slots, and the breaker doesn't count them
+      return { status: normalResult.status };
+    }
+
+    const results = await otherRequests;
 
     if (results.some((result) => result.status === 'failed')) return { status: 'failed' };
 
@@ -393,10 +416,12 @@ export class PlayersService {
    * the shared agent and the `jagex-hiscores` policy, and logs why it failed. A request the policy refuses (queue full,
    * circuit open) is `failed` too, without asking Jagex, and isn't logged here: `ResilienceEventsListener` logs the
    * circuit opening and bulkhead rejections (throttled), so an outage doesn't log a line per lookup.
+   *
+   * Aborting `cancelled` drops the request, queued or in flight, and answers `failed` without logging it here.
    */
-  private async getHiscore(username: string, type: PlayerType): Promise<HiscoreResult> {
+  private async getHiscore(username: string, type: PlayerType, cancelled?: AbortSignal): Promise<HiscoreResult> {
     try {
-      return await this.hiscoresPolicy.execute(async ({ signal }): Promise<HiscoreResult> => {
+      const request = async ({ signal }: { signal: AbortSignal }): Promise<HiscoreResult> => {
         const result = await getHiscore({
           baseUrl: this.config.get('OSRS_API_BASE_URL', { infer: true }),
           username,
@@ -418,8 +443,10 @@ export class PlayersService {
         if (result.status === 'failed') throw new HiscoreFailedError(result.reason);
 
         return result; // Found or not found: both mean Jagex answered
-      });
+      };
+      return await this.hiscoresPolicy.execute(request, { signal: cancelled });
     } catch (error) {
+      if (cancelled?.aborted) return { status: 'failed', reason: 'cancelled' };
       if (error instanceof BulkheadFullError) {
         const reason = error.reason === 'full' ? 'too many requests queued' : 'timed out waiting for a request slot';
         return { status: 'failed', reason };

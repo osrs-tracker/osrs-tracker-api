@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { ResilienceService } from '@nestjs/resilience';
 import { Test } from '@nestjs/testing';
 import { createHiscoreLayout, encodeHiscoreEntry } from '@osrs-tracker/models';
 import { Server } from 'node:http';
@@ -14,7 +15,7 @@ import { ROUTE_CONFLICT_POLICY, SECURITY_HEADERS } from './config/app-options';
 import { encodeNewsCursor } from './features/news/news-archive';
 import { PlayerCountsService } from './features/player-counts/player-counts.service';
 import { encodeWorldList } from './features/player-counts/world-list.fixture';
-import { MIN_PLAYER_REFRESH_HOURS } from './features/players/player.config';
+import { JAGEX_HISCORES, MIN_PLAYER_REFRESH_HOURS } from './features/players/player.config';
 import { COMBAT_SKILLS } from './features/players/player.utils';
 
 /**
@@ -371,6 +372,8 @@ describe('GET routes', () => {
     collectionCalls = [];
     // The live count and its failures are kept for a minute: each case asks Jagex afresh
     app.get(PlayerCountsService)['liveCache'].clear();
+    // A failed lookup counts up to five failures, so the cases where Jagex is down would open the circuit for later ones
+    app.get(ResilienceService).circuitBreaker(JAGEX_HISCORES).reset();
   });
 
   it('covers every GET route', () => {

@@ -78,7 +78,9 @@ review rules go in `## Review rules`.
   `mapErrors: false`, so its global interceptor never turns them into 503/504s; `PlayersService` turns a refusal
   (`BulkheadFullError`, `CircuitOpenError`) into a `failed` result and `NewsService` a full bulkhead into its image 503,
   without a warning per call: the listener below logs refusals, so an outage doesn't log a line per lookup. A failure
-  the breaker should count has to throw inside `execute()`; a not-found player is a success.
+  the breaker should count has to throw inside `execute()`; a not-found player is a success. A call cancelled through
+  `execute()`'s `signal` gives its slot or queue place back and isn't counted; abort without a reason, since the
+  outgoing log writes any error but an `AbortError` as `error` (a cancelled request is a `warn` line, `aborted: true`).
   `common/resilience/resilience-events.ts` logs breaker changes and (throttled) rejections, and serves the
   `resilience_*` metrics on `/metrics`. The package is young: keep it pinned exactly and read its release notes on every
   bump, and revisit the choice when 0.1 ships or after six months without a release (0.0.2 was 2026-10-08). Not used on
@@ -273,10 +275,12 @@ usernames) is in [`DATA-MODEL.md`](../../../DATA-MODEL.md). The API's side, in `
   failing): write nothing and leave them alone. **Never** count 404s here; the ingester owns that bookkeeping.
 - `POST /players/:username/lookup` answers 404 only for not found. Failed returns the stored player with
   `refreshFailed: true`, or 503 when the player isn't stored.
-- Hiscore lookups go through `determinePlayerStatusAndType`, which asks the normal table first, shares lookups in flight
-  per name and sends every request through the `jagex-hiscores` preset (in flight and queued per pod, circuit breaker);
-  a request the preset refuses is failed. Only previews read the not-found cache. Don't add a path to Jagex around it:
-  the proxy is shared with process-players.
+- Hiscore lookups go through `determinePlayerStatusAndType`, which asks the five tables at once, shares lookups in
+  flight per name and sends every request through the `jagex-hiscores` preset (in flight and queued per pod, circuit
+  breaker); a request the preset refuses is failed. The normal table alone settles not found and failed, and the other
+  four are then cancelled (`AbortController`). While the circuit isn't closed the normal table goes first: the breaker
+  lets one probe through and refuses the rest until it answers. Only previews read the not-found cache. Don't add a path
+  to Jagex around it: the proxy is shared with process-players.
 - GETs never write: `GET /players/:username` returns a stored player as stored (stale or not, never refreshed), and an
   unknown player as a live preview from `determinePlayerStatusAndType` that isn't stored (`scrapingOffsets: []`,
   `trackedSince: null`), 404 only for not found and 503 when the hiscores fail. `preview=false` skips the preview (404).
