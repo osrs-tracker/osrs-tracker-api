@@ -16,8 +16,8 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
   as a number, and a post without a readable date is left out instead of being stored as 1970.
 - `GET /news/image` answers 400 for a repeated `url`, like the other params. The two were joined into one URL, which
   also got around the 512-character limit; the request still only went to Jagex's CDN.
-- The limit of 50 requests in flight now counts per client IP, as intended. Without a `sourceCriterion` Traefik counts per
-  host, so all visitors shared the 50 and could get a 429 because of each other.
+- The limit of 50 requests in flight now counts per client IP, as intended. Without a `sourceCriterion` Traefik counts
+  per host, so all visitors shared the 50 and could get a 429 because of each other.
 
 ### Behind the scenes
 
