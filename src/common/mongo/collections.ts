@@ -4,6 +4,8 @@
  * `ScrapeResultsService.ensureIndexes`.
  */
 export const PLAYERS_COLLECTION = 'players';
+/** One hiscore entry per player, offset and week from before the daily ones, written by the ingester's clean-up. */
+export const PLAYER_HISTORY_WEEKLY_COLLECTION = 'playerHistoryWeekly';
 /** The skill and activity names stored hiscore entries refer to (`HiscoreLayoutsService`). */
 export const HISCORE_LAYOUTS_COLLECTION = 'hiscoreLayouts';
 export const ITEMS_COLLECTION = 'items';

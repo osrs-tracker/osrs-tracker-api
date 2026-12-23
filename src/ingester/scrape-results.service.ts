@@ -12,11 +12,13 @@ import { AnyBulkWriteOperation, Collection, Db } from 'mongodb';
 import {
   PLAYER_COUNTS_COLLECTION,
   PLAYER_COUNTS_DAILY_COLLECTION,
+  PLAYER_HISTORY_WEEKLY_COLLECTION,
   PLAYERS_COLLECTION,
 } from '../common/mongo/collections';
 import { MONGODB_DATABASE } from '../common/mongo/mongo.provider';
 import { HiscoreLayoutsService } from '../features/players/hiscore-layouts.service';
 import { PlayerUtils } from '../features/players/player.utils';
+import { PlayerHistoryWeek } from './clean-hiscores';
 import { DiscordAlerts } from './discord-alerts';
 import {
   HISCORE_NOT_FOUND_PAUSE_DAYS,
@@ -44,6 +46,7 @@ export class ScrapeResultsService {
   private readonly players: Collection<StoredPlayer>;
   private readonly playerCounts: Collection<PlayerCount>;
   private readonly playerCountsDaily: Collection<PlayerCountDay>;
+  private readonly playerHistoryWeekly: Collection<PlayerHistoryWeek>;
 
   constructor(
     @Inject(MONGODB_DATABASE) db: Db,
@@ -53,16 +56,19 @@ export class ScrapeResultsService {
     this.players = db.collection<StoredPlayer>(PLAYERS_COLLECTION);
     this.playerCounts = db.collection<PlayerCount>(PLAYER_COUNTS_COLLECTION);
     this.playerCountsDaily = db.collection<PlayerCountDay>(PLAYER_COUNTS_DAILY_COLLECTION);
+    this.playerHistoryWeekly = db.collection<PlayerHistoryWeek>(PLAYER_HISTORY_WEEKLY_COLLECTION);
   }
 
   /**
-   * Creates the indexes the ingester owns (`DATA-MODEL.md`): `{ date: 1 }`, unique, on both player count collections.
+   * Creates the indexes the ingester owns (`DATA-MODEL.md`): `{ date: 1 }`, unique, on both player count collections,
+   * and one entry per player, offset and week, newest first, on `playerHistoryWeekly` (the clean-up's upsert).
    * The upsert on `date` relies on `playerCounts`', the `$merge` (its `on`) on `playerCountsDaily`'. A no-op when they
    * exist; throws when one exists with other options.
    */
   async ensureIndexes(): Promise<void> {
     await this.playerCounts.createIndex({ date: 1 }, { unique: true });
     await this.playerCountsDaily.createIndex({ date: 1 }, { unique: true });
+    await this.playerHistoryWeekly.createIndex({ username: 1, o: 1, w: -1 }, { unique: true });
   }
 
   /** Applies one message, from `parseScrapeResult`. Throws when a write fails. */

@@ -254,9 +254,9 @@ ported; the hiscore and not-found writes, the slot guard and the player count up
   database must never empty the table. The IAM user allows Scan, PutItem and DeleteItem only (no BatchWriteItem).
 - The items refresh (`ItemsRefreshService`, hourly) and the hiscores clean-up (`CleanHiscoresService`, 00:00 UTC) are
   refresh-items' and clean-hiscores' writes, ported. Keep their guards: the items refresh never deletes more than
-  `MAX_REMOVED_ITEMS` items (a truncated Wiki response), and the clean-up's steps stay in order (drop offsets, pull old
-  entries, delete unused layouts, then players without entries) with the layouts' 1-day guard. Its "No hiscores scraped"
-  alert throws, so that run isn't stored as a success.
+  `MAX_REMOVED_ITEMS` items (a truncated Wiki response), and the clean-up's steps stay in order (drop offsets, copy one
+  old entry per week to `playerHistoryWeekly`, pull old entries, delete unused layouts, then players without entries)
+  with the layouts' 1-day guard. Its "No hiscores scraped" alert throws, so that run isn't stored as a success.
 - Metrics (`IngesterMetrics`): `ingester_job_last_success_timestamp_seconds{job}` after each completed job (`ingest`: a
   poll cycle without a failure, empty or not; a scheduled job: a run, and at startup its stored last success),
   `ingester_messages_total{type,result}`.
