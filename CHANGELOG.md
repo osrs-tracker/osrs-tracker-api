@@ -10,6 +10,10 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
   kept. A copy that fails stops the clean-up before it deletes anything, and a player whose entries can't be read keeps
   them. Nothing serves these entries yet (osrs-tracker/osrs-tracker-api#286); this comes first because a deleted day
   can't be recovered.
+- `GET /players/:username` returns `hiscoreNotFoundSince` for a stored player whose scrapes don't find them on the
+  hiscores (renamed, banned or unranked): the date of the first scrape that didn't. The web app needs it for its page
+  about players who left the hiscores. Other players don't have the field. `POST /players/:username/lookup` returns it
+  too when it answers with the stored player as is, but still answers 404 when its own refresh doesn't find the player.
 - A failed read is no longer cached: a 500 on a route that sets its `Cache-Control` up front (item search, browse and
   new items, the top gainers, the player sitemap and the stored player counts) kept that header, so a browser that asked
   during a MongoDB restart could keep the error for up to a day (`/items?letter=`). `ServerErrorFilter` replaces it with
