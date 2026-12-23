@@ -32,6 +32,12 @@ fi
 root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$root" || exit 0
 
+# Another repo has its own check with its own scripts: hand over to it, or leave its push alone when it has none. This
+# one's scripts don't exist there and would block the push. A worktree hands over to its own copy.
+own=$root/.claude/hooks/pre-push-check.sh
+[ -x "$own" ] || exit 0
+[ "$own" -ef "$0" ] || exec "$own" <<<"$input"
+
 if ! out=$({ npm run -s lint:ci && npm run -s prettier:ci; } 2>&1); then
   printf 'Push blocked: lint or prettier check failed in %s.\n%s\n' "$root" "$(tail -40 <<<"$out")" >&2
   exit 2

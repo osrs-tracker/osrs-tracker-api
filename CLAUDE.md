@@ -27,6 +27,13 @@ rules, plus deploy and release steps. Keep detail there, not in this file.
   worktrees build against the old packages). Claude Code copies the main checkout's `.env` into the worktrees it creates
   (`.worktreeinclude`); a copy, so later edits to `.env` don't reach existing ones. Other sessions share port 3000:
   check `ss -ltn | grep :3000` before `npm run start:dev`, and stop it when done.
+- Cloud sessions (claude.ai/code): put Node 26 first on the `PATH` when `node -v` is older
+  (`npm i --prefix /tmp/node26 node@26`, then `/tmp/node26/node_modules/.bin`). A session with several repos attached
+  loads no repo hooks and lists only one repo's `verify` skill, so run this checkout's `.claude/skills/verify/verify.sh`
+  yourself, before each commit and push. GitHub's GraphQL is blocked there, so `gh pr create`, `view`, `checks`, `edit`
+  and `merge` and `gh issue view` fail with a 403 (`gh pr diff` and `gh run` work): use
+  `gh api repos/osrs-tracker/osrs-tracker-api/pulls` and `…/commits/<sha>/check-runs`. There is no `.env` and no way to
+  the database, so rely on the specs (`src/app.e2e.spec.ts` boots the app on fakes) instead of the dev server.
 
 ## Hard rules
 
@@ -69,8 +76,9 @@ rules, plus deploy and release steps. Keep detail there, not in this file.
   field or an index updates it.
 - Build and runtime: `rspack.config.js` (bundling), `Dockerfile` (image, `sharp` beside the bundle), `vitest.config.mjs`
   (tests), `osrs-tracker-api.yaml` (the Kubernetes manifest Flux applies: both Deployments, which CD gives the same
-  image digest, and the Traefik rate-limit and compress Middlewares); `.github/workflows/` `CI` (`nodejs.yml`), `CD`
-  (`deploy.yml`) and `zizmor` (the workflows' security audit; findings ignored inline), `.github/dependabot.yml`.
+  image digest, and the Traefik rate-limit, in-flight and compress Middlewares); `.github/workflows/` `CI`
+  (`nodejs.yml`), `CD` (`deploy.yml`) and `zizmor` (the workflows' security audit; findings ignored inline),
+  `.github/dependabot.yml`.
 - `.claude/agents/conventions-reviewer.md` reviews diffs against the skill (its `## Review rules`) and this file, its
   Bash limited to one git, gh or grep read command per call by `.claude/hooks/read-only-bash.sh` (byte-identical across
   the four osrs-tracker repos: change it here, and through an issue in each of osrs-tracker-aws, osrs-tracker-web and
