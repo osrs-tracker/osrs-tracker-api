@@ -16,10 +16,13 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
   as a number, and a post without a readable date is left out instead of being stored as 1970.
 - `GET /news/image` answers 400 for a repeated `url`, like the other params. The two were joined into one URL, which
   also got around the 512-character limit; the request still only went to Jagex's CDN.
+- The limit of 50 requests in flight now counts per client IP, as intended. Without a `sourceCriterion` Traefik counts per
+  host, so all visitors shared the 50 and could get a 429 because of each other.
 
 ### Behind the scenes
 
-- The API's and the ingester's pods no longer get a Kubernetes API token, which neither uses.
+- The API's and the ingester's pods no longer get a Kubernetes API token, which neither uses, and run with the container
+  runtime's default seccomp profile.
 - Specs for the ingester's poll loop (nothing received while MongoDB is down, nothing deleted before its write or past a
   failure) and for how it applies hiscores (layout before entry, stale entries, alerts for paused players).
 
