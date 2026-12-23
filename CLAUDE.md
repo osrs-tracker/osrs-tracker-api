@@ -56,7 +56,8 @@ rules, plus deploy and release steps. Keep detail there, not in this file.
   resilience preset, registered in `app.module.ts`) in `players/player.config.ts`, the stored hiscore entries' layouts
   (cached) in `players/hiscore-layouts.service.ts`, the news image limits (the `news-images` preset) in
   `news/news.config.ts`, param pipes in `parse-*.pipe.ts`. Specs (`*.spec.ts`) sit next to the code;
-  `src/app.e2e.spec.ts` boots the app on fakes and lists every GET route's `Cache-Control`.
+  `src/app.e2e.spec.ts` boots the app on fakes and lists every GET route's `Cache-Control`. `*.int.spec.ts` run on a
+  throwaway MongoDB that `src/testing/` starts (never production's; the skill's Tests).
 - `src/common/` shared providers, injected by the token constant exported from their provider file (Mongo, the `undici`
   HTTP agents, XML parser), plus the logger and request IDs (`logger/`), bot detection, route labels, the
   `Cache-Control` values (`http/cache-control.ts`), `ParseIntRangePipe` (`pipes/`) and the resilience policies' logs and
