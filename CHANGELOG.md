@@ -5,12 +5,12 @@ housekeeping is logged too. Doc-only changes and routine dependency bumps aren't
 
 ## 2026-12-23
 
-- Looking up a player that needs fresh hiscores is faster: the API asks Jagex for all five hiscore tables at once instead
-  of the normal table first and then the other four, so a visitor waits for one round of requests instead of two. A name
-  that isn't on the hiscores, or a failing normal table, is still answered as soon as the normal table answers, and the
-  other four requests are cancelled. Each pod still runs at most 8 requests at once, with room for 8 lookups in total; a
-  ninth fails right away. The circuit breaker now needs 11 requests instead of 10 before it can open, so one lookup
-  whose five requests all fail can't open it.
+- Looking up a player that needs fresh hiscores is faster: the API asks Jagex for all five hiscore tables at once
+  instead of the normal table first and then the other four, so a visitor waits for one round of requests instead of
+  two. A name that isn't on the hiscores, or a failing normal table, is still answered as soon as the normal table
+  answers, and the other four requests are cancelled. Each pod still runs at most 8 requests at once, with room for 8
+  lookups in total; a ninth fails right away. The circuit breaker now needs 11 requests instead of 10 before it can
+  open, so one lookup whose five requests all fail can't open it.
 - Player history no longer ends at 90 days. Before the nightly clean-up deletes the hiscores older than that, it now
   keeps one per player and offset per week in a new collection, `playerHistoryWeekly`, for as long as the player is
   kept. A copy that fails stops the clean-up before it deletes anything, and a player whose entries can't be read keeps
