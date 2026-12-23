@@ -19,16 +19,16 @@ export function buildFeedWrites(items: OsrsNewsItem[]): AnyBulkWriteOperation<Ne
   const oldest = Math.min(...items.map(({ pubDate }) => pubDate.getTime()));
 
   return [
-    ...items.map((item) => ({
+    ...items.map((item): AnyBulkWriteOperation<NewsDocument> => ({
       updateOne: { filter: { link: item.link }, update: { $set: item, $unset: { replacedBy: '' } }, upsert: true },
     })),
     ...items
       .filter(({ pubDate }) => pubDate.getTime() > oldest)
-      .map(({ pubDate, enclosure, link }) => ({
+      .map(({ pubDate, enclosure, link }): AnyBulkWriteOperation<NewsDocument> => ({
         updateMany: {
           filter: { pubDate, 'enclosure.url': enclosure.url, 'link': { $nin: links } },
           update: { $set: { replacedBy: link } },
         },
       })),
-  ] as AnyBulkWriteOperation<NewsDocument>[];
+  ];
 }

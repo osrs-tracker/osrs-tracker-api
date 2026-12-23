@@ -33,11 +33,12 @@ export class NewsController {
   }
 
   /**
-   * A page of every stored post (feed and backfilled), newest first with ties on `pubDate` broken by `link`, as
-   * `{ posts, next }`: `limit` posts (1 to 50, default 20) after the `before` cursor (the previous page's `next`; none
-   * for the first page) in `category` when given (Jagex's name, e.g. `Game Updates`; an unknown one matches nothing).
-   * `next` is `null` on the last page. The first page refreshes the feed first but answers from the stored posts when
-   * Jagex fails. `NEWS_ARCHIVE`; 400 for an invalid `before`, `limit` or `category`. Errors have no `Cache-Control`.
+   * A page of the stored posts (feed and backfilled) without the ones Jagex replaced (`buildFeedWrites`), newest first
+   * with ties on `pubDate` broken by `link`, as `{ posts, next }`: `limit` posts (1 to 50, default 20) after the
+   * `before` cursor (the previous page's `next`; none for the first page) in `category` when given (Jagex's name, e.g.
+   * `Game Updates`; an unknown one matches nothing). `next` is `null` on the last page. The first page refreshes the feed
+   * first but answers from the stored posts when Jagex fails. `NEWS_ARCHIVE`; 400 for an invalid `before`, `limit` or
+   * `category`. Errors have no `Cache-Control`.
    */
   @Get('archive')
   async getNewsArchive(
@@ -55,9 +56,9 @@ export class NewsController {
 
   /**
    * The image at `url` (a plain `https://cdn.runescape.com/` URL of at most 512 characters: no credentials, query or
-   * hash; `ParseNewsImageUrlPipe`) as WebP, with `NEWS_IMAGE`. 400 for a missing, too long or other URL, 404 when the
-   * CDN has no such image, 502 when it answers another error or something that isn't an image or the image can't be
-   * converted, 503 when it can't be reached, times out, redirects or sends an image that's too large, or too many
+   * hash; `ParseNewsImageUrlPipe`) as WebP, with `NEWS_IMAGE`. 400 for a missing, repeated, too long or other URL, 404
+   * when the CDN has no such image, 502 when it answers another error or something that isn't an image or the image can't
+   * be converted, 503 when it can't be reached, times out, redirects or sends an image that's too large, or too many
    * images are being converted. Errors have no `Cache-Control`.
    */
   @Get('image')
