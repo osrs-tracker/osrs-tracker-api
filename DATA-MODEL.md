@@ -274,7 +274,6 @@ The clean job's `$pull` runs over the whole collection without an index; that's 
 
 ## Where the models and storage differ
 
-- `Item.members` is typed `true`; stored values are `true` or `false`.
 - One player has `type: 'CLEARED'`, which isn't a `PlayerType`, with `lastModified` set to 1900 and no `combatLevel`: a
   record cleared by hand.
 - `OsrsNewsItem.description` and `enclosure` are required; the backfilled `news` posts Jagex's archive has no image or

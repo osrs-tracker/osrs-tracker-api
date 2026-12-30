@@ -474,8 +474,8 @@ export class PlayersService {
             }),
         });
 
-        // The package only checks that `skills` is an array: a truncated hiscore would store a wrong combat level, so
-        // it counts as failed like any other bad response
+        // The package only checks for a usable Overall: a hiscore without the combat skills would store a wrong combat
+        // level, so it counts as failed like any other bad response
         if (result.status === 'found' && !PlayerUtils.hasCombatSkills(result.hiscore.skills)) {
           throw new HiscoreFailedError('missing combat skills');
         }
