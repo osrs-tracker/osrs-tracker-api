@@ -3,6 +3,14 @@
 Every change to the API, tooling included, newest day first. Claude Code sessions read this as the repo's history, so
 housekeeping is logged too. Doc-only changes and routine dependency bumps aren't: version control holds those.
 
+## 2026-12-30
+
+- Dependency updates: the four `@osrs-tracker` packages (`models` 3.7.0, `hiscores` 6.2.1, `logger` 0.3.1,
+  `express-metrics` 0.2.1), for a fix in the hiscore client. A Jagex response whose Overall has no usable xp now counts
+  as a failed lookup, so it can't be stored; one without an Overall was already refused. The warning for a failed lookup
+  names the real cause: a timeout or lost connection halfway through a response is no longer "unexpected body", and a
+  network error includes what caused it. A request is still logged and measured when working out its route label throws.
+
 ## 2026-12-23
 
 - Looking up a player that needs fresh hiscores is faster: the API asks Jagex for all five hiscore tables at once
